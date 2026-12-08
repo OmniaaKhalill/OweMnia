@@ -14,7 +14,9 @@ import type {
   Direction,
   IouPayment,
   LedgerEntry,
+  LedgerEntryInput,
   RecurringRule,
+  RecurringRuleInput,
   Rent,
   RentObligation,
   RentPayment,
@@ -31,6 +33,15 @@ import {
   replaceAllTransactionsInDb,
 } from '../lib/db';
 import { clearAllData, loadAllData } from '../data/snapshot';
+import {
+  deleteLedgerEntryDb,
+  deleteRecurringRuleDb,
+  putLedgerEntryDb,
+  putRecurringRuleDb,
+  saveRecurringRuleDb,
+  syncRecurringLedger,
+} from '../data/money';
+import { todayISO } from '../lib/dates';
 import { createId } from '../lib/id';
 import { cleanPersonName } from '../lib/names';
 import {
@@ -99,6 +110,15 @@ interface AppContextValue {
   replaceTransactions: (imported: Transaction[]) => Promise<void>;
   clearAll: () => Promise<void>;
 
+  addLedgerEntry: (input: LedgerEntryInput) => Promise<LedgerEntry>;
+  updateLedgerEntry: (id: string, input: LedgerEntryInput) => Promise<void>;
+  deleteLedgerEntry: (id: string) => Promise<void>;
+  createRecurringRule: (
+    input: RecurringRuleInput,
+  ) => Promise<{ rule: RecurringRule; entries: number }>;
+  setRecurringRuleActive: (id: string, active: boolean) => Promise<void>;
+  deleteRecurringRule: (id: string) => Promise<void>;
+
   toast: ToastState | null;
   showToast: (message: string, tone?: ToastTone) => void;
   dismissToast: () => void;
@@ -137,6 +157,17 @@ function makeTransaction(input: TransactionInput): Transaction {
   };
 }
 
+function normalizeLedgerInput(input: LedgerEntryInput): LedgerEntryInput {
+  return {
+    type: input.type,
+    amountMinor: input.amountMinor,
+    category: input.category.replace(/\s+/g, ' ').trim(),
+    date: input.date,
+    paymentMethod: input.paymentMethod,
+    note: input.note.trim(),
+  };
+}
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [iouPayments, setIouPayments] = useState<IouPayment[]>([]);
@@ -166,6 +197,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     setLoadError(null);
     try {
+      try {
+        await syncRecurringLedger(todayISO());
+      } catch {
+        // Recurring generation must never stop the rest of the app from loading.
+      }
       const data = await loadAllData();
       setTransactions(data.transactions.sort(byNewest));
       setIouPayments(data.iouPayments);
@@ -341,6 +377,124 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setSavingsEntries([]);
   }, []);
 
+  const addLedgerEntry = useCallback(async (input: LedgerEntryInput) => {
+    const now = new Date().toISOString();
+    const entry: LedgerEntry = {
+      id: createId(),
+      ...normalizeLedgerInput(input),
+      source: 'manual',
+      createdAt: now,
+      updatedAt: now,
+    };
+    await putLedgerEntryDb(entry);
+    setLedgerEntries((previous) => [entry, ...previous]);
+    return entry;
+  }, []);
+
+  const updateLedgerEntry = useCallback(
+    async (id: string, input: LedgerEntryInput) => {
+      const existing = ledgerEntries.find((entry) => entry.id === id);
+      if (!existing) throw new Error('This entry no longer exists.');
+      if (existing.source === 'rent') {
+        throw new Error('Rent expenses are managed from the Rent module.');
+      }
+
+      const updated: LedgerEntry = {
+        ...existing,
+        ...normalizeLedgerInput(input),
+        updatedAt: new Date().toISOString(),
+      };
+      await putLedgerEntryDb(updated);
+      setLedgerEntries((previous) =>
+        previous.map((entry) => (entry.id === id ? updated : entry)),
+      );
+    },
+    [ledgerEntries],
+  );
+
+  const deleteLedgerEntry = useCallback(
+    async (id: string) => {
+      const existing = ledgerEntries.find((entry) => entry.id === id);
+      if (!existing) return;
+      if (existing.source === 'rent') {
+        throw new Error('Rent expenses are managed from the Rent module.');
+      }
+
+      await deleteLedgerEntryDb(id);
+      setLedgerEntries((previous) => previous.filter((entry) => entry.id !== id));
+    },
+    [ledgerEntries],
+  );
+
+  const createRecurringRule = useCallback(async (input: RecurringRuleInput) => {
+    const now = new Date().toISOString();
+    const rule: RecurringRule = {
+      id: createId(),
+      type: input.type,
+      amountMinor: input.amountMinor,
+      category: input.category.replace(/\s+/g, ' ').trim(),
+      paymentMethod: input.paymentMethod,
+      note: input.note.trim(),
+      frequency: input.frequency,
+      interval: Math.max(1, Math.trunc(input.interval) || 1),
+      startDate: input.startDate,
+      endDate: input.endDate,
+      nextDueDate: input.startDate,
+      active: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const { rule: saved, entries } = await saveRecurringRuleDb(rule, todayISO());
+    setRecurringRules((previous) => [saved, ...previous]);
+    if (entries.length > 0) {
+      setLedgerEntries((previous) => [...previous, ...entries]);
+    }
+
+    return { rule: saved, entries: entries.length };
+  }, []);
+
+  const setRecurringRuleActive = useCallback(
+    async (id: string, active: boolean) => {
+      const existing = recurringRules.find((rule) => rule.id === id);
+      if (!existing) return;
+
+      const updated: RecurringRule = {
+        ...existing,
+        active,
+        updatedAt: new Date().toISOString(),
+      };
+      await putRecurringRuleDb(updated);
+      setRecurringRules((previous) =>
+        previous.map((rule) => (rule.id === id ? updated : rule)),
+      );
+
+      if (!active) return;
+
+      try {
+        const sync = await syncRecurringLedger(todayISO());
+        if (sync.createdEntries.length > 0) {
+          setLedgerEntries((previous) => [...previous, ...sync.createdEntries]);
+        }
+        if (sync.updatedRules.length > 0) {
+          setRecurringRules((previous) =>
+            previous.map(
+              (rule) => sync.updatedRules.find((updatedRule) => updatedRule.id === rule.id) ?? rule,
+            ),
+          );
+        }
+      } catch {
+        // The rule is active; the next app load will retry the generation.
+      }
+    },
+    [recurringRules],
+  );
+
+  const deleteRecurringRule = useCallback(async (id: string) => {
+    await deleteRecurringRuleDb(id);
+    setRecurringRules((previous) => previous.filter((rule) => rule.id !== id));
+  }, []);
+
   const openAddForm = useCallback((defaults?: { person?: string; direction?: Direction }) => {
     setForm({ mode: 'add', defaults });
   }, []);
@@ -399,6 +553,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       mergeTransactions,
       replaceTransactions,
       clearAll,
+      addLedgerEntry,
+      updateLedgerEntry,
+      deleteLedgerEntry,
+      createRecurringRule,
+      setRecurringRuleActive,
+      deleteRecurringRule,
       toast,
       showToast,
       dismissToast,
@@ -436,6 +596,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       mergeTransactions,
       replaceTransactions,
       clearAll,
+      addLedgerEntry,
+      updateLedgerEntry,
+      deleteLedgerEntry,
+      createRecurringRule,
+      setRecurringRuleActive,
+      deleteRecurringRule,
       toast,
       showToast,
       dismissToast,

@@ -17,6 +17,8 @@ import {
   iouOutstandingMinor,
   iouSettledMinor,
   iouTotals,
+  ledgerCategoryTotals,
+  ledgerMonthlySeries,
   ledgerTotals,
   ledgerTotalsForMonth,
   rentObligationTotal,
@@ -25,6 +27,7 @@ import {
   savingsBalance,
   savingsByGoal,
   savingsPercent,
+  sortLedgerByNewest,
 } from './finance';
 
 const theyOwe: Transaction = {
@@ -231,6 +234,61 @@ describe('ledger and savings totals', () => {
     expect(savingsPercent(1200, 4000)).toBe(30);
     expect(savingsPercent(5000, 4000)).toBe(100);
     expect(savingsPercent(0, 0)).toBe(0);
+  });
+});
+
+describe('money chart data', () => {
+  it('builds a month series for the chart', () => {
+    const entries = [
+      ledger('l-1', 'income', 10000, '2026-10-05'),
+      ledger('l-2', 'expense', 2000, '2026-10-10'),
+      ledger('l-3', 'expense', 3000, '2026-11-01'),
+      ledger('l-4', 'income', 5000, '2026-12-01'),
+      ledger('l-5', 'expense', 1000, '2026-12-02'),
+      ledger('l-6', 'expense', 999, '2026-09-30'),
+    ];
+
+    expect(ledgerMonthlySeries(entries, '2026-12', 3)).toEqual([
+      { month: '2026-10', incomeMinor: 10000, expenseMinor: 2000 },
+      { month: '2026-11', incomeMinor: 0, expenseMinor: 3000 },
+      { month: '2026-12', incomeMinor: 5000, expenseMinor: 1000 },
+    ]);
+  });
+
+  it('groups one month by category and type', () => {
+    const entries = [
+      ledger('l-1', 'expense', 2000, '2026-11-02'),
+      ledger('l-2', 'expense', 1000, '2026-11-03'),
+      ledger('l-3', 'expense', 3000, '2026-11-04'),
+      ledger('l-4', 'income', 5000, '2026-11-05'),
+    ];
+    entries[2] = { ...entries[2], category: 'Bills' };
+
+    const totals = ledgerCategoryTotals(entries, '2026-11', 'expense');
+    expect(totals).toHaveLength(3);
+    expect(totals.find((item) => item.category === 'Food')?.amountMinor).toBe(3000);
+    expect(totals.find((item) => item.category === 'Bills')?.amountMinor).toBe(3000);
+
+    const food = totals.find((item) => item.category === 'Food');
+    expect(food?.percent).toBe(50);
+  });
+
+  it('sorts ledger entries newest first with a stable tie-breaker', () => {
+    const older = ledger('a', 'expense', 100, '2026-12-01');
+    const newerCreated = {
+      ...ledger('b', 'expense', 200, '2026-12-02'),
+      createdAt: '2026-12-02T12:00:00.000Z',
+    };
+    const olderCreated = {
+      ...ledger('c', 'expense', 300, '2026-12-02'),
+      createdAt: '2026-12-02T09:00:00.000Z',
+    };
+
+    expect([older, olderCreated, newerCreated].sort(sortLedgerByNewest).map((e) => e.id)).toEqual([
+      'b',
+      'c',
+      'a',
+    ]);
   });
 });
 

@@ -41,7 +41,7 @@ export interface IouPayment {
 export type LedgerType = 'income' | 'expense';
 export type PaymentMethod = 'cash' | 'card' | 'bank' | 'wallet' | 'other';
 /** Manual entries were typed in by the user; rent entries mirror a rent payment. */
-export type LedgerSource = 'manual' | 'rent';
+export type LedgerSource = 'manual' | 'rent' | 'recurring';
 
 /** An income or expense record. */
 export interface LedgerEntry {
@@ -83,6 +83,27 @@ export interface RecurringRule {
   createdAt: string;
   updatedAt: string;
 }
+
+export type RecurringRuleInput = {
+  type: LedgerType;
+  amountMinor: number;
+  category: string;
+  paymentMethod: PaymentMethod;
+  note: string;
+  frequency: Frequency;
+  interval: number;
+  startDate: string;
+  endDate: string | null;
+};
+
+export type LedgerEntryInput = {
+  type: LedgerType;
+  amountMinor: number;
+  category: string;
+  date: string;
+  paymentMethod: PaymentMethod;
+  note: string;
+};
 
 export interface Rent {
   id: string;

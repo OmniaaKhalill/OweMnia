@@ -10,6 +10,7 @@ import type {
 } from '../types';
 import { personKey } from './names';
 import { totalUnpaidBalance } from './creditCards';
+import { addMonthsToMonthKey, monthRange } from './dates';
 
 export type IouDisplayStatus = 'pending' | 'partial' | 'paid';
 export type RentStatus = 'pending' | 'partial' | 'paid';
@@ -165,6 +166,75 @@ export function ledgerTotals(entries: LedgerEntry[]): LedgerTotals {
 
 export function ledgerTotalsForMonth(entries: LedgerEntry[], monthKey: string): LedgerTotals {
   return ledgerTotals(entries.filter((entry) => entry.date.startsWith(`${monthKey}-`)));
+}
+
+export function sortLedgerByNewest(a: LedgerEntry, b: LedgerEntry): number {
+  if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+  if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? 1 : -1;
+  return a.id < b.id ? 1 : -1;
+}
+
+export interface CategoryTotal {
+  category: string;
+  amountMinor: number;
+  /** Share of the selected month's total for this type, 0-100. */
+  percent: number;
+}
+
+/** Totals per category for one month, largest first. */
+export function ledgerCategoryTotals(
+  entries: LedgerEntry[],
+  monthKey: string,
+  type: LedgerEntry['type'],
+): CategoryTotal[] {
+  const totals = new Map<string, number>();
+  let overall = 0;
+
+  for (const entry of entries) {
+    if (entry.type !== type || !entry.date.startsWith(`${monthKey}-`)) continue;
+    totals.set(entry.category, (totals.get(entry.category) ?? 0) + entry.amountMinor);
+    overall += entry.amountMinor;
+  }
+
+  return [...totals.entries()]
+    .map(([category, amountMinor]) => ({
+      category,
+      amountMinor,
+      percent: overall > 0 ? Math.round((amountMinor / overall) * 100) : 0,
+    }))
+    .sort((a, b) => b.amountMinor - a.amountMinor);
+}
+
+export interface MonthSeriesPoint {
+  /** YYYY-MM */
+  month: string;
+  incomeMinor: number;
+  expenseMinor: number;
+}
+
+/** Income and expense totals for the last `count` months ending at endMonth. */
+export function ledgerMonthlySeries(
+  entries: LedgerEntry[],
+  endMonth: string,
+  count = 6,
+): MonthSeriesPoint[] {
+  const safeCount = Math.max(1, Math.min(24, Math.trunc(count) || 6));
+  const startMonth = addMonthsToMonthKey(endMonth, -(safeCount - 1));
+  const months = monthRange(startMonth, endMonth, safeCount);
+  const byMonth = new Map<string, MonthSeriesPoint>();
+
+  for (const month of months) {
+    byMonth.set(month, { month, incomeMinor: 0, expenseMinor: 0 });
+  }
+
+  for (const entry of entries) {
+    const point = byMonth.get(entry.date.slice(0, 7));
+    if (!point) continue;
+    if (entry.type === 'income') point.incomeMinor += entry.amountMinor;
+    else point.expenseMinor += entry.amountMinor;
+  }
+
+  return months.map((month) => byMonth.get(month)!);
 }
 
 /** Sum of contributions minus withdrawals across every savings entry. */

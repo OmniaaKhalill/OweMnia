@@ -46,8 +46,8 @@ export class OweMniaDatabase extends Dexie {
       iouPayments: 'id, transactionId, date',
       ledgerEntries:
         'id, date, type, category, recurrenceId, &linkedRentPaymentId, &[recurrenceId+occurrenceKey]',
-      recurringRules: 'id, active, nextDueDate',
-      rents: 'id, active',
+      recurringRules: 'id, nextDueDate',
+      rents: 'id',
       rentObligations: 'id, rentId, dueDate, &[rentId+periodKey]',
       rentPayments: 'id, obligationId, date',
       creditCards: 'id',
