@@ -35,6 +35,98 @@ export function isValidISODate(value: string): boolean {
   return parseISODate(value) !== null;
 }
 
+/** "2026-12-08" → "2026-12". Returns '' for an invalid date. */
+export function monthKeyOf(value: string): string {
+  return isValidISODate(value) ? value.slice(0, 7) : '';
+}
+
+/** "2026-12" → "2026-12". Returns '' for an invalid month key. */
+export function normalizeMonthKey(value: string): string {
+  if (!/^\d{4}-\d{2}$/.test(value)) return '';
+  const month = Number(value.slice(5, 7));
+  return month >= 1 && month <= 12 ? value : '';
+}
+
+export function firstDayOfMonth(monthKey: string): string {
+  return normalizeMonthKey(monthKey) ? `${monthKey}-01` : '';
+}
+
+export function daysInMonth(monthKey: string): number {
+  const normalized = normalizeMonthKey(monthKey);
+  if (!normalized) return 0;
+  const year = Number(normalized.slice(0, 4));
+  const month = Number(normalized.slice(5, 7));
+  return new Date(year, month, 0).getDate();
+}
+
+/** Clamps a day number to the length of the given month (31 → 28/29/30). */
+export function clampDayToMonth(monthKey: string, day: number): number {
+  const length = daysInMonth(monthKey);
+  if (length === 0) return 1;
+  return Math.min(Math.max(1, Math.trunc(day) || 1), length);
+}
+
+/** Adds a number of calendar days to a local ISO date. */
+export function addDays(value: string, days: number): string {
+  const date = parseISODate(value);
+  if (!date) return value;
+  date.setDate(date.getDate() + days);
+  return toISODate(date);
+}
+
+/** Shifts a YYYY-MM key by whole months. */
+export function addMonthsToMonthKey(monthKey: string, months: number): string {
+  const normalized = normalizeMonthKey(monthKey);
+  if (!normalized) return '';
+  const year = Number(normalized.slice(0, 4));
+  const month = Number(normalized.slice(5, 7));
+  const shifted = new Date(year, month - 1 + months, 1);
+  return `${shifted.getFullYear()}-${String(shifted.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/**
+ * Shifts a local ISO date by whole months, keeping the day of month and
+ * clamping it when the target month is shorter (31 Jan + 1 month → 28/29 Feb).
+ */
+export function addMonthsClamped(value: string, months: number): string {
+  const date = parseISODate(value);
+  if (!date) return value;
+
+  const targetKey = addMonthsToMonthKey(toISODate(date).slice(0, 7), months);
+  if (!targetKey) return value;
+
+  const day = clampDayToMonth(targetKey, date.getDate());
+  return `${targetKey}-${String(day).padStart(2, '0')}`;
+}
+
+/** Inclusive list of month keys from start to end, capped to avoid runaway loops. */
+export function monthRange(startKey: string, endKey: string, limit = 120): string[] {
+  const start = normalizeMonthKey(startKey);
+  const end = normalizeMonthKey(endKey);
+  if (!start || !end || start > end) return [];
+
+  const months: string[] = [];
+  let current = start;
+  while (current <= end && months.length < limit) {
+    months.push(current);
+    current = addMonthsToMonthKey(current, 1);
+  }
+  return months;
+}
+
+/** "December 2025" (long) or "Dec 2025" (short). */
+export function formatMonth(
+  monthKey: string,
+  style: 'long' | 'short' = 'long',
+  locale = 'en-GB',
+): string {
+  const normalized = normalizeMonthKey(monthKey);
+  if (!normalized) return monthKey;
+
+  const date = new Date(Number(normalized.slice(0, 4)), Number(normalized.slice(5, 7)) - 1, 1);
+  return new Intl.DateTimeFormat(locale, { month: style, year: 'numeric' }).format(date);
+}
+
 const fullDateFormatter = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
   month: 'short',

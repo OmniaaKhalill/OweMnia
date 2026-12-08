@@ -3,18 +3,7 @@ import { useApp } from '../state/AppProvider';
 import { usePrefersDark } from '../hooks/usePrefersDark';
 import { BrandMark } from './BrandMark';
 import { Icon } from './Icon';
-
-const NAV_ITEMS = [
-  { path: '/', label: 'Home', icon: 'home' as const, match: 'dashboard' as const },
-  { path: '/transactions', label: 'Activity', icon: 'list' as const, match: 'transactions' as const },
-  { path: '/people', label: 'People', icon: 'users' as const, match: 'people' as const },
-];
-
-export function isNavActive(route: Route, match: (typeof NAV_ITEMS)[number]['match']): boolean {
-  if (match === 'people') return route.name === 'people' || route.name === 'person';
-  if (match === 'dashboard') return route.name === 'dashboard';
-  return route.name === match;
-}
+import { NAV_ITEMS, isNavActive } from './navItems';
 
 export function Header({ route }: { route: Route }) {
   const { theme, setTheme } = useApp();
@@ -38,7 +27,7 @@ export function Header({ route }: { route: Route }) {
                 href={`#${item.path}`}
                 aria-current={active ? 'page' : undefined}
                 className={[
-                  'rounded-full px-3 py-1.5 text-sm font-medium transition-colors',
+                  'rounded-full px-2.5 py-1.5 text-sm font-medium transition-colors',
                   active
                     ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900'
                     : 'text-zinc-500 hover:bg-zinc-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-white',
@@ -50,7 +39,7 @@ export function Header({ route }: { route: Route }) {
           })}
         </nav>
 
-        <div className="ml-auto flex items-center gap-0.5 md:ml-2">
+        <div className="ml-auto flex items-center gap-0.5 md:ml-1">
           <button
             type="button"
             onClick={() => setTheme(isDark ? 'light' : 'dark')}

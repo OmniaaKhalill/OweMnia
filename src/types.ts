@@ -26,3 +26,168 @@ export interface TransactionInput {
   note: string;
   status: TransactionStatus;
 }
+
+/** A partial or full repayment recorded against an IOU transaction. */
+export interface IouPayment {
+  id: string;
+  transactionId: string;
+  amountMinor: number;
+  /** Local calendar date: YYYY-MM-DD. */
+  date: string;
+  note: string;
+  createdAt: string;
+}
+
+export type LedgerType = 'income' | 'expense';
+export type PaymentMethod = 'cash' | 'card' | 'bank' | 'wallet' | 'other';
+/** Manual entries were typed in by the user; rent entries mirror a rent payment. */
+export type LedgerSource = 'manual' | 'rent';
+
+/** An income or expense record. */
+export interface LedgerEntry {
+  id: string;
+  type: LedgerType;
+  amountMinor: number;
+  category: string;
+  /** Local calendar date: YYYY-MM-DD. */
+  date: string;
+  paymentMethod: PaymentMethod;
+  note: string;
+  source: LedgerSource;
+  /** Set only for entries materialized from a recurring rule. */
+  recurrenceId?: string;
+  /** Set only for recurring entries; unique together with recurrenceId. */
+  occurrenceKey?: string;
+  /** Set only for entries created by a rent payment. */
+  linkedRentPaymentId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type Frequency = 'weekly' | 'monthly' | 'quarterly' | 'yearly';
+
+export interface RecurringRule {
+  id: string;
+  type: LedgerType;
+  amountMinor: number;
+  category: string;
+  paymentMethod: PaymentMethod;
+  note: string;
+  frequency: Frequency;
+  /** 1 = every period, 2 = every other period, etc. */
+  interval: number;
+  startDate: string;
+  endDate: string | null;
+  nextDueDate: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Rent {
+  id: string;
+  name: string;
+  amountMinor: number;
+  frequency: Frequency;
+  /** Monthly due day (1-31), clamped to the month length. Null for non-monthly. */
+  dueDay: number | null;
+  startDate: string;
+  endDate: string | null;
+  active: boolean;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RentCharge {
+  label: string;
+  amountMinor: number;
+}
+
+export interface RentObligation {
+  id: string;
+  rentId: string;
+  /** Stable identifier of the covered period, unique per rent. */
+  periodKey: string;
+  dueDate: string;
+  /** Snapshot of the rent amount when the obligation was generated. */
+  baseMinor: number;
+  charges: RentCharge[];
+  note: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RentPayment {
+  id: string;
+  obligationId: string;
+  amountMinor: number;
+  date: string;
+  note: string;
+  createdAt: string;
+}
+
+export interface CreditCard {
+  id: string;
+  name: string;
+  bank: string;
+  /** Statement closing day of the month, 1-31, clamped to month length. */
+  closingDay: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CardStatementStatus = 'unpaid' | 'paid';
+
+export interface CardStatement {
+  id: string;
+  cardId: string;
+  /** Month the balance covers, YYYY-MM (e.g. 2025-12). */
+  statementMonth: string;
+  closingBalanceMinor: number;
+  /** Statement issue date: closing day of the following month. */
+  issueDate: string;
+  /** Payment due date: first day of statementMonth + 56 days. */
+  dueDate: string;
+  status: CardStatementStatus;
+  paidDate: string | null;
+  note: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Encrypted card number. The PIN and derived key are never stored. */
+export interface CardSecret {
+  cardId: string;
+  /** Base64 AES-GCM ciphertext. */
+  ciphertext: string;
+  /** Base64 12-byte IV. */
+  iv: string;
+  /** Base64 PBKDF2 salt. */
+  salt: string;
+  iterations: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SavingsGoal {
+  id: string;
+  name: string;
+  description: string;
+  targetMinor: number;
+  targetDate: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SavingsEntryType = 'contribution' | 'withdrawal';
+
+export interface SavingsEntry {
+  id: string;
+  goalId: string;
+  type: SavingsEntryType;
+  amountMinor: number;
+  date: string;
+  note: string;
+  createdAt: string;
+}

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useApp } from './state/AppProvider';
-import { useRoute } from './lib/router';
+import { useRoute, type Route } from './lib/router';
 import { Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
 import { AddTransactionButton } from './components/AddTransactionButton';
@@ -13,6 +13,60 @@ import { TransactionsView } from './views/TransactionsView';
 import { PeopleView } from './views/PeopleView';
 import { PersonDetailView } from './views/PersonDetailView';
 import { SettingsView } from './views/SettingsView';
+import { MoneyView } from './views/MoneyView';
+import { RentView, RentDetailView } from './views/RentView';
+import { CardsView, CardDetailView } from './views/CardsView';
+import { SavingsView, SavingsDetailView } from './views/SavingsView';
+import { MoreView } from './views/MoreView';
+
+const TITLES: Record<Route['name'], string> = {
+  dashboard: 'OweMnia — Money & IOU Tracker',
+  transactions: 'Transactions · OweMnia',
+  people: 'People · OweMnia',
+  person: 'Person · OweMnia',
+  settings: 'Settings · OweMnia',
+  money: 'Money · OweMnia',
+  rent: 'Rent · OweMnia',
+  rentDetail: 'Rent details · OweMnia',
+  cards: 'Cards · OweMnia',
+  cardDetail: 'Card details · OweMnia',
+  savings: 'Savings · OweMnia',
+  savingsDetail: 'Savings goal · OweMnia',
+  more: 'More · OweMnia',
+};
+
+const IOU_ROUTES: Route['name'][] = ['dashboard', 'transactions', 'people', 'person'];
+
+function renderView(route: Route) {
+  switch (route.name) {
+    case 'transactions':
+      return <TransactionsView />;
+    case 'people':
+      return <PeopleView />;
+    case 'person':
+      return <PersonDetailView personKey={route.key} />;
+    case 'settings':
+      return <SettingsView />;
+    case 'money':
+      return <MoneyView />;
+    case 'rent':
+      return <RentView />;
+    case 'rentDetail':
+      return <RentDetailView rentId={route.id} />;
+    case 'cards':
+      return <CardsView />;
+    case 'cardDetail':
+      return <CardDetailView cardId={route.id} />;
+    case 'savings':
+      return <SavingsView />;
+    case 'savingsDetail':
+      return <SavingsDetailView goalId={route.id} />;
+    case 'more':
+      return <MoreView />;
+    default:
+      return <DashboardView />;
+  }
+}
 
 export default function App() {
   const route = useRoute();
@@ -27,14 +81,7 @@ export default function App() {
   } = useApp();
 
   useEffect(() => {
-    const titles: Record<string, string> = {
-      dashboard: 'OweMnia — Money & IOU Tracker',
-      transactions: 'Transactions · OweMnia',
-      people: 'People · OweMnia',
-      person: 'Person · OweMnia',
-      settings: 'Settings · OweMnia',
-    };
-    document.title = titles[route.name] ?? titles.dashboard;
+    document.title = TITLES[route.name];
   }, [route]);
 
   const ready = !loading && !loadError;
@@ -48,20 +95,12 @@ export default function App() {
           <LoadingState />
         ) : loadError ? (
           <LoadErrorState message={loadError} onRetry={() => void reload()} />
-        ) : route.name === 'dashboard' ? (
-          <DashboardView />
-        ) : route.name === 'transactions' ? (
-          <TransactionsView />
-        ) : route.name === 'people' ? (
-          <PeopleView />
-        ) : route.name === 'person' ? (
-          <PersonDetailView personKey={route.key} />
         ) : (
-          <SettingsView />
+          renderView(route)
         )}
       </main>
 
-      {ready && route.name !== 'settings' && <AddTransactionButton />}
+      {ready && IOU_ROUTES.includes(route.name) && <AddTransactionButton />}
       <BottomNav route={route} />
 
       <TransactionSheet />

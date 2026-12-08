@@ -8,15 +8,29 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { Direction, Transaction, TransactionInput, TransactionStatus } from '../types';
+import type {
+  CardStatement,
+  CreditCard,
+  Direction,
+  IouPayment,
+  LedgerEntry,
+  RecurringRule,
+  Rent,
+  RentObligation,
+  RentPayment,
+  SavingsEntry,
+  SavingsGoal,
+  Transaction,
+  TransactionInput,
+  TransactionStatus,
+} from '../types';
 import {
-  clearTransactionsInDb,
   deleteTransactionFromDb,
-  getAllTransactions,
   putManyTransactions,
   putTransaction,
   replaceAllTransactionsInDb,
 } from '../lib/db';
+import { clearAllData, loadAllData } from '../data/snapshot';
 import { createId } from '../lib/id';
 import { cleanPersonName } from '../lib/names';
 import {
@@ -58,6 +72,16 @@ interface ConfirmState extends ConfirmOptions {
 
 interface AppContextValue {
   transactions: Transaction[];
+  iouPayments: IouPayment[];
+  ledgerEntries: LedgerEntry[];
+  recurringRules: RecurringRule[];
+  rents: Rent[];
+  rentObligations: RentObligation[];
+  rentPayments: RentPayment[];
+  creditCards: CreditCard[];
+  cardStatements: CardStatement[];
+  savingsGoals: SavingsGoal[];
+  savingsEntries: SavingsEntry[];
   loading: boolean;
   loadError: string | null;
   reload: () => Promise<void>;
@@ -115,6 +139,16 @@ function makeTransaction(input: TransactionInput): Transaction {
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [iouPayments, setIouPayments] = useState<IouPayment[]>([]);
+  const [ledgerEntries, setLedgerEntries] = useState<LedgerEntry[]>([]);
+  const [recurringRules, setRecurringRules] = useState<RecurringRule[]>([]);
+  const [rents, setRents] = useState<Rent[]>([]);
+  const [rentObligations, setRentObligations] = useState<RentObligation[]>([]);
+  const [rentPayments, setRentPayments] = useState<RentPayment[]>([]);
+  const [creditCards, setCreditCards] = useState<CreditCard[]>([]);
+  const [cardStatements, setCardStatements] = useState<CardStatement[]>([]);
+  const [savingsGoals, setSavingsGoals] = useState<SavingsGoal[]>([]);
+  const [savingsEntries, setSavingsEntries] = useState<SavingsEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -132,8 +166,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     setLoadError(null);
     try {
-      const rows = await getAllTransactions();
-      setTransactions(rows.sort(byNewest));
+      const data = await loadAllData();
+      setTransactions(data.transactions.sort(byNewest));
+      setIouPayments(data.iouPayments);
+      setLedgerEntries(data.ledgerEntries);
+      setRecurringRules(data.recurringRules);
+      setRents(data.rents);
+      setRentObligations(data.rentObligations);
+      setRentPayments(data.rentPayments);
+      setCreditCards(data.creditCards);
+      setCardStatements(data.cardStatements);
+      setSavingsGoals(data.savingsGoals);
+      setSavingsEntries(data.savingsEntries);
     } catch (error) {
       setLoadError(
         error instanceof Error
@@ -283,8 +327,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const clearAll = useCallback(async () => {
-    await clearTransactionsInDb();
+    await clearAllData();
     setTransactions([]);
+    setIouPayments([]);
+    setLedgerEntries([]);
+    setRecurringRules([]);
+    setRents([]);
+    setRentObligations([]);
+    setRentPayments([]);
+    setCreditCards([]);
+    setCardStatements([]);
+    setSavingsGoals([]);
+    setSavingsEntries([]);
   }, []);
 
   const openAddForm = useCallback((defaults?: { person?: string; direction?: Direction }) => {
@@ -321,6 +375,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AppContextValue>(
     () => ({
       transactions,
+      iouPayments,
+      ledgerEntries,
+      recurringRules,
+      rents,
+      rentObligations,
+      rentPayments,
+      creditCards,
+      cardStatements,
+      savingsGoals,
+      savingsEntries,
       loading,
       loadError,
       reload,
@@ -348,6 +412,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }),
     [
       transactions,
+      iouPayments,
+      ledgerEntries,
+      recurringRules,
+      rents,
+      rentObligations,
+      rentPayments,
+      creditCards,
+      cardStatements,
+      savingsGoals,
+      savingsEntries,
       loading,
       loadError,
       reload,

@@ -148,6 +148,40 @@ const icons = {
       <circle cx="12" cy="7" r="4" />
     </>
   ),
+  wallet: (
+    <>
+      <path d="M20 7H5a2 2 0 0 1 0-4h12a2 2 0 0 1 2 2v2" />
+      <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2" />
+      <path d="M16 12h.01" />
+    </>
+  ),
+  building: (
+    <>
+      <rect width="16" height="20" x="4" y="2" rx="2" />
+      <path d="M9 22v-4h6v4" />
+      <path d="M8 6h.01M16 6h.01M8 10h.01M16 10h.01M8 14h.01M16 14h.01M12 6h.01M12 10h.01M12 14h.01" />
+    </>
+  ),
+  creditCard: (
+    <>
+      <rect width="20" height="14" x="2" y="5" rx="2" />
+      <path d="M2 10h20" />
+    </>
+  ),
+  grid: (
+    <>
+      <rect width="7" height="7" x="3" y="3" rx="1.5" />
+      <rect width="7" height="7" x="14" y="3" rx="1.5" />
+      <rect width="7" height="7" x="3" y="14" rx="1.5" />
+      <rect width="7" height="7" x="14" y="14" rx="1.5" />
+    </>
+  ),
+  piggyBank: (
+    <>
+      <path d="M19 10c0-2.2-1.8-4-4-4h-1l-2-2-2 2H8a4 4 0 0 0-4 4c0 1.5.8 2.8 2 3.5V17a1 1 0 0 0 1 1h1v2h4v-2h2v2h4v-3.2c1.2-.7 2-1.8 2-3.3V12a2 2 0 0 0-1-1.7Z" />
+      <path d="M16 9h.01M9 12H6" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof icons;

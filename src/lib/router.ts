@@ -5,7 +5,23 @@ export type Route =
   | { name: 'transactions' }
   | { name: 'people' }
   | { name: 'person'; key: string }
-  | { name: 'settings' };
+  | { name: 'settings' }
+  | { name: 'money' }
+  | { name: 'rent' }
+  | { name: 'rentDetail'; id: string }
+  | { name: 'cards' }
+  | { name: 'cardDetail'; id: string }
+  | { name: 'savings' }
+  | { name: 'savingsDetail'; id: string }
+  | { name: 'more' };
+
+function decodeParam(value: string): string | null {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
 
 export function parseRoute(hash: string): Route {
   const path = hash.replace(/^#/, '').replace(/\/+$/, '') || '/';
@@ -13,13 +29,41 @@ export function parseRoute(hash: string): Route {
   if (path === '/transactions') return { name: 'transactions' };
   if (path === '/people') return { name: 'people' };
   if (path === '/settings') return { name: 'settings' };
+  if (path === '/money') return { name: 'money' };
+  if (path === '/rent') return { name: 'rent' };
+  if (path === '/cards') return { name: 'cards' };
+  if (path === '/savings') return { name: 'savings' };
+  if (path === '/more') return { name: 'more' };
 
   const personMatch = /^\/people\/([^/]+)$/.exec(path);
   if (personMatch) {
-    try {
-      return { name: 'person', key: decodeURIComponent(personMatch[1]) };
-    } catch {
-      return { name: 'people' };
+    const key = decodeParam(personMatch[1]);
+    return key ? { name: 'person', key } : { name: 'people' };
+  }
+
+  const detailRoutes: { pattern: RegExp; fallback: Route; build: (id: string) => Route }[] = [
+    {
+      pattern: /^\/rent\/([^/]+)$/,
+      fallback: { name: 'rent' },
+      build: (id) => ({ name: 'rentDetail', id }),
+    },
+    {
+      pattern: /^\/cards\/([^/]+)$/,
+      fallback: { name: 'cards' },
+      build: (id) => ({ name: 'cardDetail', id }),
+    },
+    {
+      pattern: /^\/savings\/([^/]+)$/,
+      fallback: { name: 'savings' },
+      build: (id) => ({ name: 'savingsDetail', id }),
+    },
+  ];
+
+  for (const route of detailRoutes) {
+    const match = route.pattern.exec(path);
+    if (match) {
+      const id = decodeParam(match[1]);
+      return id ? route.build(id) : route.fallback;
     }
   }
 
@@ -36,6 +80,22 @@ export function routeToPath(route: Route): string {
       return '/settings';
     case 'person':
       return `/people/${encodeURIComponent(route.key)}`;
+    case 'money':
+      return '/money';
+    case 'rent':
+      return '/rent';
+    case 'rentDetail':
+      return `/rent/${encodeURIComponent(route.id)}`;
+    case 'cards':
+      return '/cards';
+    case 'cardDetail':
+      return `/cards/${encodeURIComponent(route.id)}`;
+    case 'savings':
+      return '/savings';
+    case 'savingsDetail':
+      return `/savings/${encodeURIComponent(route.id)}`;
+    case 'more':
+      return '/more';
     default:
       return '/';
   }
