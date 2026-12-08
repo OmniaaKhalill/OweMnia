@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="OweMnia">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#08141f" />
+      <stop offset="1" stop-color="#0a2d27" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)" />
+  <path d="M118 196h246" stroke="#34d399" stroke-width="42" stroke-linecap="round" />
+  <path d="m336 150 58 46-58 46" fill="none" stroke="#34d399" stroke-width="42" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M394 316H148" stroke="#fb7185" stroke-width="42" stroke-linecap="round" />
+  <path d="m176 270-58 46 58 46" fill="none" stroke="#fb7185" stroke-width="42" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
