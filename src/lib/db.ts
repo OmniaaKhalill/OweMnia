@@ -13,7 +13,12 @@ export async function putTransaction(transaction: Transaction): Promise<void> {
 }
 
 export async function deleteTransactionFromDb(id: string): Promise<void> {
-  await run(() => db.transactions.delete(id));
+  await run(() =>
+    db.transaction('rw', db.transactions, db.iouPayments, async () => {
+      await db.iouPayments.where('transactionId').equals(id).delete();
+      await db.transactions.delete(id);
+    }),
+  );
 }
 
 export async function clearTransactionsInDb(): Promise<void> {

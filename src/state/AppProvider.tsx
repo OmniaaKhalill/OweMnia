@@ -15,6 +15,7 @@ import type {
   CreditCardInput,
   Direction,
   IouPayment,
+  IouPaymentInput,
   LedgerEntry,
   LedgerEntryInput,
   RecurringRule,
@@ -70,6 +71,12 @@ import {
   putSavingsGoalDb,
   updateSavingsEntryDb,
 } from '../data/savings';
+import {
+  addIouPaymentDb,
+  clearIouPaymentsForTransactionDb,
+  deleteIouPaymentDb,
+  updateIouPaymentDb,
+} from '../data/iou';
 import { normalizeMonthKey, todayISO } from '../lib/dates';
 import { createId } from '../lib/id';
 import { cleanPersonName } from '../lib/names';
@@ -89,6 +96,7 @@ import {
 } from '../lib/settings';
 import { normalizeCurrencyCode } from '../lib/money';
 import { byNewest } from '../lib/people';
+import { buildIouPaymentMap, iouOutstandingMinor, sumMinor } from '../lib/finance';
 
 export type ToastTone = 'success' | 'error' | 'info';
 
@@ -140,6 +148,12 @@ interface AppContextValue {
   updateTransaction: (id: string, input: TransactionInput) => Promise<void>;
   deleteTransaction: (id: string) => Promise<void>;
   setTransactionStatus: (id: string, status: TransactionStatus) => Promise<void>;
+  addIouPayment: (
+    transactionId: string,
+    input: IouPaymentInput,
+  ) => Promise<IouPayment>;
+  updateIouPayment: (id: string, input: IouPaymentInput) => Promise<void>;
+  deleteIouPayment: (id: string) => Promise<void>;
   mergeTransactions: (imported: Transaction[]) => Promise<{ added: number; skipped: number }>;
   replaceTransactions: (imported: Transaction[]) => Promise<void>;
   clearAll: () => Promise<void>;
@@ -218,6 +232,14 @@ function makeTransaction(input: TransactionInput): Transaction {
     createdAt: now,
     updatedAt: now,
     paidAt: input.status === 'paid' ? now : null,
+  };
+}
+
+function normalizeIouPaymentInput(input: IouPaymentInput): IouPaymentInput {
+  return {
+    amountMinor: Math.max(1, Math.trunc(input.amountMinor)),
+    date: input.date,
+    note: input.note.trim(),
   };
 }
 
@@ -421,12 +443,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       const now = new Date().toISOString();
       const normalized = normalizeInput(input);
+      const recorded = sumMinor(
+        iouPayments
+          .filter((payment) => payment.transactionId === id)
+          .map((payment) => payment.amountMinor),
+      );
+      if (recorded > normalized.amountMinor) {
+        throw new Error(
+          'This record already has repayments larger than the new amount. Delete or reduce the repayments first.',
+        );
+      }
+
+      const status: TransactionStatus =
+        recorded > 0
+          ? recorded >= normalized.amountMinor
+            ? 'paid'
+            : 'pending'
+          : normalized.status;
+
       const updated: Transaction = {
         ...existing,
         ...normalized,
+        status,
         updatedAt: now,
         paidAt:
-          normalized.status === 'paid'
+          status === 'paid'
             ? existing.status === 'paid'
               ? (existing.paidAt ?? now)
               : now
@@ -438,13 +479,52 @@ export function AppProvider({ children }: { children: ReactNode }) {
         previous.map((transaction) => (transaction.id === id ? updated : transaction)).sort(byNewest),
       );
     },
-    [transactions],
+    [transactions, iouPayments],
   );
 
   const setTransactionStatus = useCallback(
     async (id: string, status: TransactionStatus) => {
       const existing = transactions.find((transaction) => transaction.id === id);
       if (!existing) return;
+
+      const paymentsForTransaction = iouPayments.filter(
+        (payment) => payment.transactionId === id,
+      );
+
+      if (status === 'paid') {
+        const outstanding = iouOutstandingMinor(
+          existing,
+          buildIouPaymentMap(paymentsForTransaction),
+        );
+        if (outstanding > 0) {
+          const now = new Date().toISOString();
+          const payment: IouPayment = {
+            id: createId(),
+            transactionId: id,
+            amountMinor: outstanding,
+            date: todayISO(),
+            note: 'Marked as paid',
+            createdAt: now,
+          };
+          const updated = await addIouPaymentDb(payment, existing);
+          setIouPayments((previous) => [payment, ...previous]);
+          setTransactions((previous) =>
+            previous.map((transaction) => (transaction.id === id ? updated : transaction)),
+          );
+          return;
+        }
+      }
+
+      if (status === 'pending' && paymentsForTransaction.length > 0) {
+        const updated = await clearIouPaymentsForTransactionDb(existing);
+        setIouPayments((previous) =>
+          previous.filter((payment) => payment.transactionId !== id),
+        );
+        setTransactions((previous) =>
+          previous.map((transaction) => (transaction.id === id ? updated : transaction)),
+        );
+        return;
+      }
 
       await updateTransaction(id, {
         person: existing.person,
@@ -455,12 +535,86 @@ export function AppProvider({ children }: { children: ReactNode }) {
         status,
       });
     },
-    [transactions, updateTransaction],
+    [transactions, iouPayments, updateTransaction],
+  );
+
+  const addIouPayment = useCallback(
+    async (transactionId: string, input: IouPaymentInput) => {
+      const transaction = transactions.find(
+        (candidate) => candidate.id === transactionId,
+      );
+      if (!transaction) throw new Error('This IOU no longer exists.');
+
+      const payment: IouPayment = {
+        id: createId(),
+        transactionId,
+        ...normalizeIouPaymentInput(input),
+        createdAt: new Date().toISOString(),
+      };
+      const updated = await addIouPaymentDb(payment, transaction);
+      setIouPayments((previous) => [payment, ...previous]);
+      setTransactions((previous) =>
+        previous.map((item) => (item.id === transactionId ? updated : item)),
+      );
+      return payment;
+    },
+    [transactions],
+  );
+
+  const updateIouPayment = useCallback(
+    async (id: string, input: IouPaymentInput) => {
+      const existing = iouPayments.find((payment) => payment.id === id);
+      if (!existing) throw new Error('This repayment no longer exists.');
+
+      const transaction = transactions.find(
+        (candidate) => candidate.id === existing.transactionId,
+      );
+      if (!transaction) throw new Error('This IOU no longer exists.');
+
+      const updatedPayment: IouPayment = {
+        ...existing,
+        ...normalizeIouPaymentInput(input),
+      };
+      const updated = await updateIouPaymentDb(updatedPayment, transaction);
+      setIouPayments((previous) =>
+        previous.map((payment) => (payment.id === id ? updatedPayment : payment)),
+      );
+      setTransactions((previous) =>
+        previous.map((item) =>
+          item.id === transaction.id ? updated : item,
+        ),
+      );
+    },
+    [transactions, iouPayments],
+  );
+
+  const deleteIouPayment = useCallback(
+    async (id: string) => {
+      const existing = iouPayments.find((payment) => payment.id === id);
+      if (!existing) return;
+
+      const transaction = transactions.find(
+        (candidate) => candidate.id === existing.transactionId,
+      );
+      if (!transaction) throw new Error('This IOU no longer exists.');
+
+      const updated = await deleteIouPaymentDb(id, transaction);
+      setIouPayments((previous) => previous.filter((payment) => payment.id !== id));
+      setTransactions((previous) =>
+        previous.map((item) =>
+          item.id === transaction.id ? updated : item,
+        ),
+      );
+    },
+    [transactions, iouPayments],
   );
 
   const deleteTransaction = useCallback(async (id: string) => {
     await deleteTransactionFromDb(id);
     setTransactions((previous) => previous.filter((transaction) => transaction.id !== id));
+    setIouPayments((previous) =>
+      previous.filter((payment) => payment.transactionId !== id),
+    );
   }, []);
 
   const mergeTransactions = useCallback(
@@ -1096,6 +1250,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateTransaction,
       deleteTransaction,
       setTransactionStatus,
+      addIouPayment,
+      updateIouPayment,
+      deleteIouPayment,
       mergeTransactions,
       replaceTransactions,
       clearAll,
@@ -1160,6 +1317,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateTransaction,
       deleteTransaction,
       setTransactionStatus,
+      addIouPayment,
+      updateIouPayment,
+      deleteIouPayment,
       mergeTransactions,
       replaceTransactions,
       clearAll,

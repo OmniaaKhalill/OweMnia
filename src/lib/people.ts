@@ -1,4 +1,5 @@
-import type { Direction, Transaction } from '../types';
+import type { Direction, IouPayment, Transaction } from '../types';
+import { buildIouPaymentMap, iouOutstandingMinor } from './finance';
 import { cleanPersonName, personKey } from './names';
 
 export interface Totals {
@@ -15,7 +16,11 @@ export interface Totals {
   owedToYouCount: number;
 }
 
-export function getTotals(transactions: Transaction[]): Totals {
+export function getTotals(
+  transactions: Transaction[],
+  payments: IouPayment[] = [],
+): Totals {
+  const paymentsByTransaction = buildIouPaymentMap(payments);
   let youOwe = 0;
   let owedToYou = 0;
   let pendingCount = 0;
@@ -26,13 +31,14 @@ export function getTotals(transactions: Transaction[]): Totals {
 
   for (const tx of transactions) {
     people.add(personKey(tx.person));
-    if (tx.status === 'pending') {
+    const outstanding = iouOutstandingMinor(tx, paymentsByTransaction);
+    if (outstanding > 0) {
       pendingCount += 1;
       if (tx.direction === 'i_owe') {
-        youOwe += tx.amountMinor;
+        youOwe += outstanding;
         youOweCount += 1;
       } else {
-        owedToYou += tx.amountMinor;
+        owedToYou += outstanding;
         owedToYouCount += 1;
       }
     } else {
@@ -69,8 +75,20 @@ interface PersonGroup extends PersonSummary {
   nameUpdatedAt: string;
 }
 
-export function buildPeople(transactions: Transaction[]): PersonSummary[] {
+export function buildPeople(
+  transactions: Transaction[],
+  payments: IouPayment[] = [],
+): PersonSummary[] {
   const groups = new Map<string, PersonGroup>();
+  const paymentsByTransaction = buildIouPaymentMap(payments);
+  const latestPaymentByTransaction = new Map<string, string>();
+
+  for (const payment of payments) {
+    const previous = latestPaymentByTransaction.get(payment.transactionId) ?? '';
+    if (payment.date > previous) {
+      latestPaymentByTransaction.set(payment.transactionId, payment.date);
+    }
+  }
 
   for (const tx of transactions) {
     const key = personKey(tx.person);
@@ -96,13 +114,18 @@ export function buildPeople(transactions: Transaction[]): PersonSummary[] {
     person.transactions.push(tx);
     person.totalCount += 1;
 
-    if (tx.status === 'pending') {
+    const outstanding = iouOutstandingMinor(tx, paymentsByTransaction);
+    if (outstanding > 0) {
       person.pendingCount += 1;
-      if (tx.direction === 'i_owe') person.youOwe += tx.amountMinor;
-      else person.owedToYou += tx.amountMinor;
+      if (tx.direction === 'i_owe') person.youOwe += outstanding;
+      else person.owedToYou += outstanding;
     }
 
     if (tx.date > person.lastActivity) person.lastActivity = tx.date;
+    const latestPayment = latestPaymentByTransaction.get(tx.id);
+    if (latestPayment && latestPayment > person.lastActivity) {
+      person.lastActivity = latestPayment;
+    }
 
     // Keep the most recently edited spelling of the person's name.
     if (tx.updatedAt >= person.nameUpdatedAt) {

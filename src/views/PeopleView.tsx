@@ -7,8 +7,11 @@ import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 
 export function PeopleView() {
-  const { transactions, currency, openAddForm } = useApp();
-  const people = useMemo(() => buildPeople(transactions), [transactions]);
+  const { transactions, iouPayments, currency, openAddForm } = useApp();
+  const people = useMemo(
+    () => buildPeople(transactions, iouPayments),
+    [transactions, iouPayments],
+  );
 
   return (
     <div>
@@ -16,7 +19,7 @@ export function PeopleView() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">People</h1>
           <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-            Balances from pending transactions only.
+            Balances update as you record repayments.
           </p>
         </div>
         <span className="shrink-0 rounded-full bg-black/[0.05] px-2.5 py-1 text-[11px] font-semibold text-zinc-600 dark:bg-white/[0.08] dark:text-zinc-300">
@@ -111,8 +114,9 @@ export function PeopleView() {
 
       {people.length > 0 && (
         <p className="mt-4 px-1 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
-          Paid transactions remain in each person&apos;s history but are excluded from outstanding
-          totals.
+          Settled transactions remain in each person&apos;s history but are excluded
+          from outstanding totals. Partial repayments reduce the balance without
+          closing the record.
         </p>
       )}
     </div>

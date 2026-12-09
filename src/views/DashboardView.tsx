@@ -7,9 +7,12 @@ import { Icon } from '../components/Icon';
 import { TransactionRow } from '../components/TransactionRow';
 
 export function DashboardView() {
-  const { transactions, currency, openAddForm } = useApp();
+  const { transactions, iouPayments, currency, openAddForm } = useApp();
 
-  const totals = useMemo(() => getTotals(transactions), [transactions]);
+  const totals = useMemo(
+    () => getTotals(transactions, iouPayments),
+    [transactions, iouPayments],
+  );
   const recent = useMemo(() => sortByDate(transactions, 'newest').slice(0, 5), [transactions]);
 
   const todayLabel = new Intl.DateTimeFormat('en-GB', {

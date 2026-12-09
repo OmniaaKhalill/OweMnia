@@ -38,6 +38,12 @@ export interface IouPayment {
   createdAt: string;
 }
 
+export interface IouPaymentInput {
+  amountMinor: number;
+  date: string;
+  note: string;
+}
+
 export type LedgerType = 'income' | 'expense';
 export type PaymentMethod = 'cash' | 'card' | 'bank' | 'wallet' | 'other';
 /** Manual entries were typed in by the user; rent entries mirror a rent payment. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Transaction } from '../types';
+import type { IouPayment, Transaction } from '../types';
 import {
   buildPeople,
   filterTransactions,
@@ -52,6 +52,39 @@ describe('getTotals', () => {
     ]);
     expect(totals.net).toBe(-4000);
   });
+
+  it('subtracts partial repayments from outstanding totals', () => {
+    const owed = makeTransaction({ direction: 'i_owe', amountMinor: 1000 });
+    const settled = makeTransaction({ direction: 'they_owe', amountMinor: 500 });
+    const payments: IouPayment[] = [
+      {
+        id: 'pay-1',
+        transactionId: owed.id,
+        amountMinor: 400,
+        date: '2026-12-02',
+        note: '',
+        createdAt: '2026-12-02T09:00:00.000Z',
+      },
+      {
+        id: 'pay-2',
+        transactionId: settled.id,
+        amountMinor: 500,
+        date: '2026-12-03',
+        note: '',
+        createdAt: '2026-12-03T09:00:00.000Z',
+      },
+    ];
+
+    const totals = getTotals([owed, settled], payments);
+
+    expect(totals.youOwe).toBe(600);
+    expect(totals.owedToYou).toBe(0);
+    expect(totals.net).toBe(-600);
+    expect(totals.pendingCount).toBe(1);
+    expect(totals.paidCount).toBe(1);
+    expect(totals.youOweCount).toBe(1);
+    expect(totals.owedToYouCount).toBe(0);
+  });
 });
 
 describe('buildPeople', () => {
@@ -100,6 +133,70 @@ describe('buildPeople', () => {
 
     expect(people[0].name).toBe('Pending');
     expect(people[1].name).toBe('Settled');
+  });
+
+  it('uses partial repayments for the person balance and activity date', () => {
+    const partial = makeTransaction({
+      person: 'Omar',
+      direction: 'i_owe',
+      amountMinor: 2000,
+      date: '2026-12-01',
+    });
+    const closed = makeTransaction({
+      person: 'Omar',
+      direction: 'they_owe',
+      amountMinor: 500,
+      date: '2026-12-02',
+    });
+    const payments: IouPayment[] = [
+      {
+        id: 'pay-1',
+        transactionId: partial.id,
+        amountMinor: 750,
+        date: '2026-12-06',
+        note: '',
+        createdAt: '2026-12-06T09:00:00.000Z',
+      },
+      {
+        id: 'pay-2',
+        transactionId: closed.id,
+        amountMinor: 500,
+        date: '2026-12-03',
+        note: '',
+        createdAt: '2026-12-03T09:00:00.000Z',
+      },
+    ];
+
+    const [person] = buildPeople([partial, closed], payments);
+
+    expect(person.youOwe).toBe(1250);
+    expect(person.owedToYou).toBe(0);
+    expect(person.net).toBe(-1250);
+    expect(person.pendingCount).toBe(1);
+    expect(person.totalCount).toBe(2);
+    expect(person.lastActivity).toBe('2026-12-06');
+  });
+
+  it('does not count fully repaid records as pending', () => {
+    const transaction = makeTransaction({
+      person: 'Lina',
+      direction: 'they_owe',
+      amountMinor: 900,
+    });
+
+    const [person] = buildPeople([transaction], [
+      {
+        id: 'pay-1',
+        transactionId: transaction.id,
+        amountMinor: 900,
+        date: '2026-12-04',
+        note: '',
+        createdAt: '2026-12-04T09:00:00.000Z',
+      },
+    ]);
+
+    expect(person.owedToYou).toBe(0);
+    expect(person.pendingCount).toBe(0);
   });
 });
 
