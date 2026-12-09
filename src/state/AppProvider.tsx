@@ -26,7 +26,9 @@ import type {
   RentPayment,
   RentPaymentInput,
   SavingsEntry,
+  SavingsEntryInput,
   SavingsGoal,
+  SavingsGoalInput,
   Transaction,
   TransactionInput,
   TransactionStatus,
@@ -61,6 +63,13 @@ import {
   putCardStatementDb,
   saveCreditCardDb,
 } from '../data/cards';
+import {
+  addSavingsEntryDb,
+  deleteSavingsEntryDb,
+  deleteSavingsGoalDb,
+  putSavingsGoalDb,
+  updateSavingsEntryDb,
+} from '../data/savings';
 import { normalizeMonthKey, todayISO } from '../lib/dates';
 import { createId } from '../lib/id';
 import { cleanPersonName } from '../lib/names';
@@ -167,6 +176,13 @@ interface AppContextValue {
   setCardStatementPaid: (id: string, paid: boolean) => Promise<void>;
   deleteCardStatement: (id: string) => Promise<void>;
 
+  addSavingsGoal: (input: SavingsGoalInput) => Promise<SavingsGoal>;
+  updateSavingsGoal: (id: string, input: SavingsGoalInput) => Promise<void>;
+  deleteSavingsGoal: (id: string) => Promise<void>;
+  addSavingsEntry: (goalId: string, input: SavingsEntryInput) => Promise<SavingsEntry>;
+  updateSavingsEntry: (id: string, input: SavingsEntryInput) => Promise<void>;
+  deleteSavingsEntry: (id: string) => Promise<void>;
+
   toast: ToastState | null;
   showToast: (message: string, tone?: ToastTone) => void;
   dismissToast: () => void;
@@ -248,6 +264,24 @@ function normalizeCardInput(input: CreditCardInput): CreditCardInput {
     name: input.name.replace(/\s+/g, ' ').trim(),
     bank: input.bank.replace(/\s+/g, ' ').trim(),
     closingDay: Math.min(31, Math.max(1, Math.trunc(input.closingDay) || 6)),
+  };
+}
+
+function normalizeSavingsGoalInput(input: SavingsGoalInput): SavingsGoalInput {
+  return {
+    name: input.name.replace(/\s+/g, ' ').trim(),
+    description: input.description.trim(),
+    targetMinor: Math.max(1, Math.trunc(input.targetMinor)),
+    targetDate: input.targetDate || null,
+  };
+}
+
+function normalizeSavingsEntryInput(input: SavingsEntryInput): SavingsEntryInput {
+  return {
+    type: input.type,
+    amountMinor: Math.max(1, Math.trunc(input.amountMinor)),
+    date: input.date,
+    note: input.note.trim(),
   };
 }
 
@@ -930,6 +964,83 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
+  const addSavingsGoal = useCallback(async (input: SavingsGoalInput) => {
+    const now = new Date().toISOString();
+    const goal: SavingsGoal = {
+      id: createId(),
+      ...normalizeSavingsGoalInput(input),
+      createdAt: now,
+      updatedAt: now,
+    };
+    await putSavingsGoalDb(goal);
+    setSavingsGoals((previous) => [goal, ...previous]);
+    return goal;
+  }, []);
+
+  const updateSavingsGoal = useCallback(
+    async (id: string, input: SavingsGoalInput) => {
+      const existing = savingsGoals.find((goal) => goal.id === id);
+      if (!existing) throw new Error('This savings goal no longer exists.');
+
+      const updated: SavingsGoal = {
+        ...existing,
+        ...normalizeSavingsGoalInput(input),
+        updatedAt: new Date().toISOString(),
+      };
+      await putSavingsGoalDb(updated);
+      setSavingsGoals((previous) =>
+        previous.map((goal) => (goal.id === id ? updated : goal)),
+      );
+    },
+    [savingsGoals],
+  );
+
+  const deleteSavingsGoal = useCallback(async (id: string) => {
+    await deleteSavingsGoalDb(id);
+    setSavingsGoals((previous) => previous.filter((goal) => goal.id !== id));
+    setSavingsEntries((previous) => previous.filter((entry) => entry.goalId !== id));
+  }, []);
+
+  const addSavingsEntry = useCallback(
+    async (goalId: string, input: SavingsEntryInput) => {
+      const goal = savingsGoals.find((item) => item.id === goalId);
+      if (!goal) throw new Error('This savings goal no longer exists.');
+
+      const entry: SavingsEntry = {
+        id: createId(),
+        goalId,
+        ...normalizeSavingsEntryInput(input),
+        createdAt: new Date().toISOString(),
+      };
+      await addSavingsEntryDb(entry);
+      setSavingsEntries((previous) => [entry, ...previous]);
+      return entry;
+    },
+    [savingsGoals],
+  );
+
+  const updateSavingsEntry = useCallback(
+    async (id: string, input: SavingsEntryInput) => {
+      const existing = savingsEntries.find((entry) => entry.id === id);
+      if (!existing) throw new Error('This savings entry no longer exists.');
+
+      const updated: SavingsEntry = {
+        ...existing,
+        ...normalizeSavingsEntryInput(input),
+      };
+      await updateSavingsEntryDb(updated);
+      setSavingsEntries((previous) =>
+        previous.map((entry) => (entry.id === id ? updated : entry)),
+      );
+    },
+    [savingsEntries],
+  );
+
+  const deleteSavingsEntry = useCallback(async (id: string) => {
+    await deleteSavingsEntryDb(id);
+    setSavingsEntries((previous) => previous.filter((entry) => entry.id !== id));
+  }, []);
+
   const openAddForm = useCallback((defaults?: { person?: string; direction?: Direction }) => {
     setForm({ mode: 'add', defaults });
   }, []);
@@ -1009,6 +1120,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateCardStatement,
       setCardStatementPaid,
       deleteCardStatement,
+      addSavingsGoal,
+      updateSavingsGoal,
+      deleteSavingsGoal,
+      addSavingsEntry,
+      updateSavingsEntry,
+      deleteSavingsEntry,
       toast,
       showToast,
       dismissToast,
@@ -1067,6 +1184,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateCardStatement,
       setCardStatementPaid,
       deleteCardStatement,
+      addSavingsGoal,
+      updateSavingsGoal,
+      deleteSavingsGoal,
+      addSavingsEntry,
+      updateSavingsEntry,
+      deleteSavingsEntry,
       toast,
       showToast,
       dismissToast,

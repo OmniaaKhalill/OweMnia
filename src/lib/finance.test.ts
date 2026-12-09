@@ -26,6 +26,7 @@ import {
   rentStatus,
   savingsBalance,
   savingsByGoal,
+  savingsEntryTotals,
   savingsPercent,
   sortLedgerByNewest,
 } from './finance';
@@ -234,6 +235,40 @@ describe('ledger and savings totals', () => {
     expect(savingsPercent(1200, 4000)).toBe(30);
     expect(savingsPercent(5000, 4000)).toBe(100);
     expect(savingsPercent(0, 0)).toBe(0);
+  });
+
+  it('separates contributions from withdrawals for a goal history', () => {
+    const entries: SavingsEntry[] = [
+      {
+        id: 's-1',
+        goalId: 'goal-1',
+        type: 'contribution',
+        amountMinor: 1000,
+        date: '2026-12-01',
+        note: '',
+        createdAt: '2026-12-01T09:00:00.000Z',
+      },
+      {
+        id: 's-2',
+        goalId: 'goal-1',
+        type: 'withdrawal',
+        amountMinor: 250,
+        date: '2026-12-02',
+        note: '',
+        createdAt: '2026-12-02T09:00:00.000Z',
+      },
+    ];
+
+    expect(savingsEntryTotals(entries)).toEqual({
+      contributionsMinor: 1000,
+      withdrawalsMinor: 250,
+      netMinor: 750,
+    });
+    expect(savingsEntryTotals([])).toEqual({
+      contributionsMinor: 0,
+      withdrawalsMinor: 0,
+      netMinor: 0,
+    });
   });
 });
 

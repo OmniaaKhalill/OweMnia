@@ -265,6 +265,27 @@ export function goalBalance(goal: SavingsGoal, balances: Map<string, number>): n
   return Math.max(0, balances.get(goal.id) ?? 0);
 }
 
+export interface SavingsEntryTotals {
+  contributionsMinor: number;
+  withdrawalsMinor: number;
+  netMinor: number;
+}
+
+/** Contribution and withdrawal totals for one goal's history. */
+export function savingsEntryTotals(entries: SavingsEntry[]): SavingsEntryTotals {
+  let contributionsMinor = 0;
+  let withdrawalsMinor = 0;
+  for (const entry of entries) {
+    if (entry.type === 'contribution') contributionsMinor += entry.amountMinor;
+    else withdrawalsMinor += entry.amountMinor;
+  }
+  return {
+    contributionsMinor,
+    withdrawalsMinor,
+    netMinor: contributionsMinor - withdrawalsMinor,
+  };
+}
+
 export interface FinanceSnapshot {
   transactions: Transaction[];
   iouPayments: IouPayment[];

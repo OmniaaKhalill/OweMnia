@@ -18,7 +18,8 @@ import { RentView } from './views/RentView';
 import { RentDetailView } from './views/RentDetailView';
 import { CardsView } from './views/CardsView';
 import { CardDetailView } from './views/CardDetailView';
-import { SavingsView, SavingsDetailView } from './views/SavingsView';
+import { SavingsView } from './views/SavingsView';
+import { SavingsDetailView } from './views/SavingsDetailView';
 import { MoreView } from './views/MoreView';
 
 const TITLES: Record<Route['name'], string> = {

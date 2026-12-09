@@ -7,6 +7,14 @@ export class LocalDbError extends Error {
   }
 }
 
+/** A user-fixable rule violation that must reach the form unchanged. */
+export class ValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ValidationError';
+  }
+}
+
 let openPromise: Promise<void> | null = null;
 
 function toLocalDbError(error: unknown): LocalDbError {
@@ -63,7 +71,7 @@ export async function run<T>(operation: () => Promise<T>): Promise<T> {
   try {
     return await operation();
   } catch (error) {
-    if (error instanceof LocalDbError) throw error;
+    if (error instanceof LocalDbError || error instanceof ValidationError) throw error;
     throw toLocalDbError(error);
   }
 }

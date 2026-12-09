@@ -244,6 +244,13 @@ export interface SavingsGoal {
   updatedAt: string;
 }
 
+export interface SavingsGoalInput {
+  name: string;
+  description: string;
+  targetMinor: number;
+  targetDate: string | null;
+}
+
 export type SavingsEntryType = 'contribution' | 'withdrawal';
 
 export interface SavingsEntry {
@@ -254,4 +261,11 @@ export interface SavingsEntry {
   date: string;
   note: string;
   createdAt: string;
+}
+
+export interface SavingsEntryInput {
+  type: SavingsEntryType;
+  amountMinor: number;
+  date: string;
+  note: string;
 }
