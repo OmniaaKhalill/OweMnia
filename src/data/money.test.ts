@@ -17,6 +17,7 @@ function makeRule(overrides: Partial<RecurringRule> = {}): RecurringRule {
     startDate: '2026-01-31',
     endDate: null,
     nextDueDate: '2026-01-31',
+    lastGeneratedDate: null,
     active: true,
     createdAt: '2026-01-01T09:00:00.000Z',
     updatedAt: '2026-01-01T09:00:00.000Z',
@@ -94,6 +95,21 @@ describe('recurring ledger generation', () => {
 
     const sync = await syncRecurringLedger('2026-07-31');
     expect(sync.createdEntries).toHaveLength(0);
+  });
+
+  it('does not recreate an occurrence the user deleted', async () => {
+    const { entries } = await saveRecurringRuleDb(makeRule(), '2026-04-30');
+    const february = entries.find((entry) => entry.date === '2026-02-28');
+    expect(february).toBeDefined();
+
+    await db.ledgerEntries.delete(february!.id);
+    const sync = await syncRecurringLedger('2026-04-30');
+
+    expect(sync.createdEntries).toHaveLength(0);
+    expect(await db.ledgerEntries.count()).toBe(3);
+    expect(await db.recurringRules.get('rule-1')).toMatchObject({
+      lastGeneratedDate: '2026-04-30',
+    });
   });
 
   it('keeps a future rule idle until its first due date', async () => {

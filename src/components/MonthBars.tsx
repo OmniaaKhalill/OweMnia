@@ -117,7 +117,7 @@ export function MonthBars({
             key={point.month}
             className="flex-1 text-center text-[10px] font-semibold text-zinc-400 dark:text-zinc-500"
           >
-            {formatMonth(point.month, 'short').split(' ')[0]}
+            {formatMonth(point.month, 'short').slice(0, 3)}
           </span>
         ))}
       </div>

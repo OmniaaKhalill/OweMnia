@@ -79,6 +79,11 @@ export interface RecurringRule {
   startDate: string;
   endDate: string | null;
   nextDueDate: string;
+  /**
+   * Latest occurrence date already materialized (or deliberately skipped).
+   * Prevents a deleted occurrence from being recreated on the next sync.
+   */
+  lastGeneratedDate: string | null;
   active: boolean;
   createdAt: string;
   updatedAt: string;

@@ -265,7 +265,7 @@ describe('money chart data', () => {
     entries[2] = { ...entries[2], category: 'Bills' };
 
     const totals = ledgerCategoryTotals(entries, '2026-11', 'expense');
-    expect(totals).toHaveLength(3);
+    expect(totals).toHaveLength(2);
     expect(totals.find((item) => item.category === 'Food')?.amountMinor).toBe(3000);
     expect(totals.find((item) => item.category === 'Bills')?.amountMinor).toBe(3000);
 

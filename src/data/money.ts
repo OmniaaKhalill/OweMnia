@@ -93,9 +93,11 @@ export async function syncRecurringLedger(today = todayISO()): Promise<Recurring
 
       for (const rule of activeRules) {
         const dates = ruleOccurrenceDates(rule, today);
+        const floor = rule.lastGeneratedDate ?? null;
         let addedForRule = false;
 
         for (const date of dates) {
+          if (floor && date <= floor) continue;
           const key = `${rule.id}\u0000${date}`;
           if (seen.has(key)) continue;
           seen.add(key);
@@ -103,9 +105,21 @@ export async function syncRecurringLedger(today = todayISO()): Promise<Recurring
           addedForRule = true;
         }
 
-        const next = nextDateForRule(rule, today) ?? rule.endDate ?? dates.at(-1) ?? rule.startDate;
-        if (addedForRule || next !== rule.nextDueDate) {
-          updatedRules.push({ ...rule, nextDueDate: next, updatedAt: now });
+        const latestDue = dates.at(-1) ?? null;
+        const lastGeneratedDate =
+          latestDue && (!floor || latestDue > floor) ? latestDue : floor;
+        const next = nextDateForRule(rule, today) ?? rule.endDate ?? latestDue ?? rule.startDate;
+        if (
+          addedForRule ||
+          next !== rule.nextDueDate ||
+          lastGeneratedDate !== (rule.lastGeneratedDate ?? null)
+        ) {
+          updatedRules.push({
+            ...rule,
+            nextDueDate: next,
+            lastGeneratedDate,
+            updatedAt: now,
+          });
         }
       }
 
@@ -132,9 +146,15 @@ export async function saveRecurringRuleDb(
       const dates = ruleOccurrenceDates(rule, today);
       const now = new Date().toISOString();
       const entries = dates.map((date) => makeRecurringEntry(rule, date, now));
+      const lastGeneratedDate = dates.at(-1) ?? null;
       const nextDueDate =
-        nextDateForRule(rule, today) ?? rule.endDate ?? dates.at(-1) ?? rule.startDate;
-      const saved: RecurringRule = { ...rule, nextDueDate, updatedAt: now };
+        nextDateForRule(rule, today) ?? rule.endDate ?? lastGeneratedDate ?? rule.startDate;
+      const saved: RecurringRule = {
+        ...rule,
+        nextDueDate,
+        lastGeneratedDate,
+        updatedAt: now,
+      };
 
       await db.recurringRules.put(saved);
       if (entries.length > 0) await db.ledgerEntries.bulkAdd(entries);

@@ -440,6 +440,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       startDate: input.startDate,
       endDate: input.endDate,
       nextDueDate: input.startDate,
+      lastGeneratedDate: null,
       active: true,
       createdAt: now,
       updatedAt: now,
