@@ -16,7 +16,8 @@ import { SettingsView } from './views/SettingsView';
 import { MoneyView } from './views/MoneyView';
 import { RentView } from './views/RentView';
 import { RentDetailView } from './views/RentDetailView';
-import { CardsView, CardDetailView } from './views/CardsView';
+import { CardsView } from './views/CardsView';
+import { CardDetailView } from './views/CardDetailView';
 import { SavingsView, SavingsDetailView } from './views/SavingsView';
 import { MoreView } from './views/MoreView';
 

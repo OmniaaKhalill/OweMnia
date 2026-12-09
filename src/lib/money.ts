@@ -83,6 +83,16 @@ export function currencySymbol(currency: string): string {
  * Rejects zero, negatives, more than two decimals and malformed input.
  */
 export function parseAmountToMinor(raw: string): number | null {
+  const minor = parseMinorAllowZero(raw);
+  return minor !== null && minor > 0 ? minor : null;
+}
+
+/** Like `parseAmountToMinor`, but allows an exact zero (e.g. a card balance). */
+export function parseAmountToMinorAllowZero(raw: string): number | null {
+  return parseMinorAllowZero(raw);
+}
+
+function parseMinorAllowZero(raw: string): number | null {
   const cleaned = raw.replace(/[\s,]/g, '').replace(/^\+/, '');
   if (!/^\d*(?:\.\d{0,2})?$/.test(cleaned) || cleaned === '' || cleaned === '.') {
     return null;
@@ -91,7 +101,7 @@ export function parseAmountToMinor(raw: string): number | null {
   const [whole = '0', fraction = ''] = cleaned.split('.');
   const minor = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
 
-  if (!Number.isSafeInteger(minor) || minor <= 0 || minor > 99_999_999_999) {
+  if (!Number.isSafeInteger(minor) || minor < 0 || minor > 99_999_999_999) {
     return null;
   }
   return minor;

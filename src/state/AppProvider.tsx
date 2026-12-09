@@ -10,7 +10,9 @@ import {
 } from 'react';
 import type {
   CardStatement,
+  CardStatementInput,
   CreditCard,
+  CreditCardInput,
   Direction,
   IouPayment,
   LedgerEntry,
@@ -53,10 +55,20 @@ import {
   syncRentObligations,
   updateRentPaymentDb,
 } from '../data/rent';
-import { todayISO } from '../lib/dates';
+import {
+  deleteCardStatementDb,
+  deleteCreditCardDb,
+  putCardStatementDb,
+  saveCreditCardDb,
+} from '../data/cards';
+import { normalizeMonthKey, todayISO } from '../lib/dates';
 import { createId } from '../lib/id';
 import { cleanPersonName } from '../lib/names';
 import { hasManualRentOverlap } from '../lib/rent';
+import {
+  statementDueDate,
+  statementIssueDate,
+} from '../lib/creditCards';
 import {
   applyTheme,
   loadCurrency,
@@ -147,6 +159,14 @@ interface AppContextValue {
   ) => Promise<{ manualOverlap: boolean }>;
   deleteRentPayment: (paymentId: string) => Promise<void>;
 
+  addCreditCard: (input: CreditCardInput) => Promise<CreditCard>;
+  updateCreditCard: (id: string, input: CreditCardInput) => Promise<void>;
+  deleteCreditCard: (id: string) => Promise<void>;
+  addCardStatement: (cardId: string, input: CardStatementInput) => Promise<CardStatement>;
+  updateCardStatement: (id: string, input: CardStatementInput) => Promise<void>;
+  setCardStatementPaid: (id: string, paid: boolean) => Promise<void>;
+  deleteCardStatement: (id: string) => Promise<void>;
+
   toast: ToastState | null;
   showToast: (message: string, tone?: ToastTone) => void;
   dismissToast: () => void;
@@ -221,6 +241,14 @@ function normalizeRentCharges(charges: RentObligationInput['charges']) {
       amountMinor: Math.trunc(charge.amountMinor),
     }))
     .filter((charge) => charge.label !== '' && charge.amountMinor > 0);
+}
+
+function normalizeCardInput(input: CreditCardInput): CreditCardInput {
+  return {
+    name: input.name.replace(/\s+/g, ' ').trim(),
+    bank: input.bank.replace(/\s+/g, ' ').trim(),
+    closingDay: Math.min(31, Math.max(1, Math.trunc(input.closingDay) || 6)),
+  };
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -761,6 +789,147 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
+  const addCreditCard = useCallback(async (input: CreditCardInput) => {
+    const now = new Date().toISOString();
+    const card: CreditCard = {
+      id: createId(),
+      ...normalizeCardInput(input),
+      createdAt: now,
+      updatedAt: now,
+    };
+    await saveCreditCardDb(card);
+    setCreditCards((previous) => [card, ...previous]);
+    return card;
+  }, []);
+
+  const updateCreditCard = useCallback(
+    async (id: string, input: CreditCardInput) => {
+      const existing = creditCards.find((card) => card.id === id);
+      if (!existing) throw new Error('This card no longer exists.');
+
+      const now = new Date().toISOString();
+      const updated: CreditCard = {
+        ...existing,
+        ...normalizeCardInput(input),
+        updatedAt: now,
+      };
+      const refreshedStatements = cardStatements
+        .filter((statement) => statement.cardId === id)
+        .map((statement) => ({
+          ...statement,
+          issueDate: statementIssueDate(statement.statementMonth, updated.closingDay),
+          updatedAt: now,
+        }));
+
+      await saveCreditCardDb(updated, refreshedStatements);
+      setCreditCards((previous) =>
+        previous.map((card) => (card.id === id ? updated : card)),
+      );
+      if (refreshedStatements.length > 0) {
+        setCardStatements((previous) =>
+          previous.map(
+            (statement) =>
+              refreshedStatements.find((item) => item.id === statement.id) ?? statement,
+          ),
+        );
+      }
+    },
+    [creditCards, cardStatements],
+  );
+
+  const deleteCreditCard = useCallback(
+    async (id: string) => {
+      await deleteCreditCardDb(id);
+      setCreditCards((previous) => previous.filter((card) => card.id !== id));
+      setCardStatements((previous) =>
+        previous.filter((statement) => statement.cardId !== id),
+      );
+    },
+    [],
+  );
+
+  const addCardStatement = useCallback(
+    async (cardId: string, input: CardStatementInput) => {
+      const card = creditCards.find((item) => item.id === cardId);
+      if (!card) throw new Error('This card no longer exists.');
+      const month = normalizeMonthKey(input.statementMonth);
+      if (!month) throw new Error('Choose a valid statement month.');
+
+      const now = new Date().toISOString();
+      const statement: CardStatement = {
+        id: createId(),
+        cardId,
+        statementMonth: month,
+        closingBalanceMinor: Math.max(0, Math.trunc(input.closingBalanceMinor)),
+        issueDate: statementIssueDate(month, card.closingDay),
+        dueDate: statementDueDate(month),
+        status: 'unpaid',
+        paidDate: null,
+        note: input.note.trim(),
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      await putCardStatementDb(statement);
+      setCardStatements((previous) => [statement, ...previous]);
+      return statement;
+    },
+    [creditCards],
+  );
+
+  const updateCardStatement = useCallback(
+    async (id: string, input: CardStatementInput) => {
+      const existing = cardStatements.find((statement) => statement.id === id);
+      if (!existing) throw new Error('This statement no longer exists.');
+      const card = creditCards.find((item) => item.id === existing.cardId);
+      if (!card) throw new Error('This card no longer exists.');
+      const month = normalizeMonthKey(input.statementMonth);
+      if (!month) throw new Error('Choose a valid statement month.');
+
+      const updated: CardStatement = {
+        ...existing,
+        statementMonth: month,
+        closingBalanceMinor: Math.max(0, Math.trunc(input.closingBalanceMinor)),
+        issueDate: statementIssueDate(month, card.closingDay),
+        dueDate: statementDueDate(month),
+        note: input.note.trim(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      await putCardStatementDb(updated);
+      setCardStatements((previous) =>
+        previous.map((statement) => (statement.id === id ? updated : statement)),
+      );
+    },
+    [cardStatements, creditCards],
+  );
+
+  const setCardStatementPaid = useCallback(
+    async (id: string, paid: boolean) => {
+      const existing = cardStatements.find((statement) => statement.id === id);
+      if (!existing) return;
+
+      const updated: CardStatement = {
+        ...existing,
+        status: paid ? 'paid' : 'unpaid',
+        paidDate: paid ? todayISO() : null,
+        updatedAt: new Date().toISOString(),
+      };
+      await putCardStatementDb(updated);
+      setCardStatements((previous) =>
+        previous.map((statement) => (statement.id === id ? updated : statement)),
+      );
+    },
+    [cardStatements],
+  );
+
+  const deleteCardStatement = useCallback(async (id: string) => {
+    await deleteCardStatementDb(id);
+    setCardStatements((previous) =>
+      previous.filter((statement) => statement.id !== id),
+    );
+  }, []);
+
   const openAddForm = useCallback((defaults?: { person?: string; direction?: Direction }) => {
     setForm({ mode: 'add', defaults });
   }, []);
@@ -833,6 +1002,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       addRentPayment,
       updateRentPayment,
       deleteRentPayment,
+      addCreditCard,
+      updateCreditCard,
+      deleteCreditCard,
+      addCardStatement,
+      updateCardStatement,
+      setCardStatementPaid,
+      deleteCardStatement,
       toast,
       showToast,
       dismissToast,
@@ -884,6 +1060,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       addRentPayment,
       updateRentPayment,
       deleteRentPayment,
+      addCreditCard,
+      updateCreditCard,
+      deleteCreditCard,
+      addCardStatement,
+      updateCardStatement,
+      setCardStatementPaid,
+      deleteCardStatement,
       toast,
       showToast,
       dismissToast,

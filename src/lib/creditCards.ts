@@ -94,8 +94,16 @@ export function missingStatementMonths({
     .reverse();
 }
 
+/**
+ * A statement is overdue only when money is still owed. A zero closing balance
+ * needs no payment even if the toggle is still on "Not paid".
+ */
 export function isStatementOverdue(statement: CardStatement, todayISO: string): boolean {
-  return statement.status === 'unpaid' && statement.dueDate < todayISO;
+  return (
+    statement.status === 'unpaid' &&
+    statement.closingBalanceMinor > 0 &&
+    statement.dueDate < todayISO
+  );
 }
 
 export function latestStatement(statements: CardStatement[]): CardStatement | null {
@@ -106,10 +114,10 @@ export function latestStatement(statements: CardStatement[]): CardStatement | nu
   return latest;
 }
 
-/** Unpaid statements ordered by due date (earliest first). */
+/** Unpaid statements with a balance, ordered by due date (earliest first). */
 export function unpaidStatementsByDueDate(statements: CardStatement[]): CardStatement[] {
   return statements
-    .filter((statement) => statement.status === 'unpaid')
+    .filter((statement) => statement.status === 'unpaid' && statement.closingBalanceMinor > 0)
     .sort((a, b) => (a.dueDate === b.dueDate ? 0 : a.dueDate < b.dueDate ? -1 : 1));
 }
 

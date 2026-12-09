@@ -133,6 +133,16 @@ describe('statement status helpers', () => {
     expect(isStatementOverdue(statement('2026-11'), '2026-01-01')).toBe(false);
   });
 
+  it('never treats a zero closing balance as money owed', () => {
+    const zero = { ...statement('2026-09'), closingBalanceMinor: 0 };
+
+    expect(isStatementOverdue(zero, '2026-12-08')).toBe(false);
+    expect(totalUnpaidBalance([zero])).toBe(0);
+    expect(unpaidStatementsByDueDate([zero, statement('2026-10')]).map((row) => row.id)).toEqual([
+      'statement-2026-10',
+    ]);
+  });
+
   it('orders unpaid statements by due date and finds the latest month', () => {
     const older = statement('2026-10');
     const newer = statement('2026-11');

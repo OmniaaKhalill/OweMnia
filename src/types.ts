@@ -188,7 +188,20 @@ export interface CreditCard {
   updatedAt: string;
 }
 
+export interface CreditCardInput {
+  name: string;
+  bank: string;
+  closingDay: number;
+}
+
 export type CardStatementStatus = 'unpaid' | 'paid';
+
+export interface CardStatementInput {
+  /** Covered month, YYYY-MM. */
+  statementMonth: string;
+  closingBalanceMinor: number;
+  note: string;
+}
 
 export interface CardStatement {
   id: string;

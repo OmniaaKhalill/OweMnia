@@ -4,6 +4,7 @@ import {
   formatMoney,
   normalizeCurrencyCode,
   parseAmountToMinor,
+  parseAmountToMinorAllowZero,
 } from './money';
 
 describe('parseAmountToMinor', () => {
@@ -24,6 +25,14 @@ describe('parseAmountToMinor', () => {
     expect(parseAmountToMinor('12abc')).toBeNull();
     expect(parseAmountToMinor('.')).toBeNull();
     expect(parseAmountToMinor('1..2')).toBeNull();
+  });
+
+  it('allows an exact zero only through the explicit zero parser', () => {
+    expect(parseAmountToMinorAllowZero('0')).toBe(0);
+    expect(parseAmountToMinorAllowZero('0.00')).toBe(0);
+    expect(parseAmountToMinorAllowZero('12.50')).toBe(1250);
+    expect(parseAmountToMinorAllowZero('')).toBeNull();
+    expect(parseAmountToMinorAllowZero('-1')).toBeNull();
   });
 });
 
