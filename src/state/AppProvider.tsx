@@ -18,8 +18,11 @@ import type {
   RecurringRule,
   RecurringRuleInput,
   Rent,
+  RentInput,
   RentObligation,
+  RentObligationInput,
   RentPayment,
+  RentPaymentInput,
   SavingsEntry,
   SavingsGoal,
   Transaction,
@@ -41,9 +44,19 @@ import {
   saveRecurringRuleDb,
   syncRecurringLedger,
 } from '../data/money';
+import {
+  addRentPaymentDb,
+  deleteRentDb,
+  deleteRentPaymentDb,
+  putRentObligationDb,
+  saveRentDb,
+  syncRentObligations,
+  updateRentPaymentDb,
+} from '../data/rent';
 import { todayISO } from '../lib/dates';
 import { createId } from '../lib/id';
 import { cleanPersonName } from '../lib/names';
+import { hasManualRentOverlap } from '../lib/rent';
 import {
   applyTheme,
   loadCurrency,
@@ -119,6 +132,21 @@ interface AppContextValue {
   setRecurringRuleActive: (id: string, active: boolean) => Promise<void>;
   deleteRecurringRule: (id: string) => Promise<void>;
 
+  addRent: (input: RentInput) => Promise<{ rent: Rent; obligations: number }>;
+  updateRent: (id: string, input: RentInput) => Promise<void>;
+  setRentActive: (id: string, active: boolean) => Promise<void>;
+  deleteRent: (id: string) => Promise<void>;
+  updateRentObligation: (id: string, input: RentObligationInput) => Promise<void>;
+  addRentPayment: (
+    obligationId: string,
+    input: RentPaymentInput,
+  ) => Promise<{ payment: RentPayment; manualOverlap: boolean }>;
+  updateRentPayment: (
+    paymentId: string,
+    input: RentPaymentInput,
+  ) => Promise<{ manualOverlap: boolean }>;
+  deleteRentPayment: (paymentId: string) => Promise<void>;
+
   toast: ToastState | null;
   showToast: (message: string, tone?: ToastTone) => void;
   dismissToast: () => void;
@@ -168,6 +196,33 @@ function normalizeLedgerInput(input: LedgerEntryInput): LedgerEntryInput {
   };
 }
 
+function normalizeRentInput(input: RentInput): RentInput {
+  const dueDay =
+    input.frequency === 'monthly'
+      ? Math.min(31, Math.max(1, Math.trunc(input.dueDay ?? 1) || 1))
+      : null;
+
+  return {
+    name: input.name.replace(/\s+/g, ' ').trim(),
+    amountMinor: input.amountMinor,
+    frequency: input.frequency,
+    dueDay,
+    startDate: input.startDate,
+    endDate: input.endDate,
+    active: input.active,
+    notes: input.notes.trim(),
+  };
+}
+
+function normalizeRentCharges(charges: RentObligationInput['charges']) {
+  return charges
+    .map((charge) => ({
+      label: charge.label.replace(/\s+/g, ' ').trim(),
+      amountMinor: Math.trunc(charge.amountMinor),
+    }))
+    .filter((charge) => charge.label !== '' && charge.amountMinor > 0);
+}
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [iouPayments, setIouPayments] = useState<IouPayment[]>([]);
@@ -201,6 +256,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await syncRecurringLedger(todayISO());
       } catch {
         // Recurring generation must never stop the rest of the app from loading.
+      }
+      try {
+        await syncRentObligations(todayISO());
+      } catch {
+        // Rent generation retries on the next load; existing data still opens.
       }
       const data = await loadAllData();
       setTransactions(data.transactions.sort(byNewest));
@@ -496,6 +556,211 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setRecurringRules((previous) => previous.filter((rule) => rule.id !== id));
   }, []);
 
+  const addRent = useCallback(async (input: RentInput) => {
+    const now = new Date().toISOString();
+    const rent: Rent = {
+      id: createId(),
+      ...normalizeRentInput(input),
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const { createdObligations } = await saveRentDb(rent, todayISO());
+    setRents((previous) => [rent, ...previous]);
+    if (createdObligations.length > 0) {
+      setRentObligations((previous) => [...previous, ...createdObligations]);
+    }
+
+    return { rent, obligations: createdObligations.length };
+  }, []);
+
+  const updateRent = useCallback(
+    async (id: string, input: RentInput) => {
+      const existing = rents.find((rent) => rent.id === id);
+      if (!existing) throw new Error('This rent no longer exists.');
+
+      const updated: Rent = {
+        ...existing,
+        ...normalizeRentInput(input),
+        updatedAt: new Date().toISOString(),
+      };
+      const { createdObligations } = await saveRentDb(updated, todayISO());
+
+      setRents((previous) => previous.map((rent) => (rent.id === id ? updated : rent)));
+      if (createdObligations.length > 0) {
+        setRentObligations((previous) => [...previous, ...createdObligations]);
+      }
+    },
+    [rents],
+  );
+
+  const setRentActive = useCallback(
+    async (id: string, active: boolean) => {
+      const existing = rents.find((rent) => rent.id === id);
+      if (!existing) return;
+
+      const updated: Rent = { ...existing, active, updatedAt: new Date().toISOString() };
+      const { createdObligations } = await saveRentDb(updated, todayISO());
+      setRents((previous) => previous.map((rent) => (rent.id === id ? updated : rent)));
+      if (createdObligations.length > 0) {
+        setRentObligations((previous) => [...previous, ...createdObligations]);
+      }
+    },
+    [rents],
+  );
+
+  const deleteRent = useCallback(
+    async (id: string) => {
+      const obligationIds = new Set(
+        rentObligations.filter((obligation) => obligation.rentId === id).map((item) => item.id),
+      );
+      const paymentIds = new Set(
+        rentPayments
+          .filter((payment) => obligationIds.has(payment.obligationId))
+          .map((payment) => payment.id),
+      );
+
+      await deleteRentDb(id);
+      setRents((previous) => previous.filter((rent) => rent.id !== id));
+      setRentObligations((previous) =>
+        previous.filter((obligation) => obligation.rentId !== id),
+      );
+      setRentPayments((previous) =>
+        previous.filter((payment) => !paymentIds.has(payment.id)),
+      );
+      setLedgerEntries((previous) =>
+        previous.filter(
+          (entry) =>
+            !entry.linkedRentPaymentId || !paymentIds.has(entry.linkedRentPaymentId),
+        ),
+      );
+    },
+    [rentObligations, rentPayments],
+  );
+
+  const updateRentObligation = useCallback(
+    async (id: string, input: RentObligationInput) => {
+      const existing = rentObligations.find((obligation) => obligation.id === id);
+      if (!existing) throw new Error('This rent period no longer exists.');
+
+      const updated: RentObligation = {
+        ...existing,
+        charges: normalizeRentCharges(input.charges),
+        note: input.note.trim(),
+        updatedAt: new Date().toISOString(),
+      };
+      await putRentObligationDb(updated);
+      setRentObligations((previous) =>
+        previous.map((obligation) => (obligation.id === id ? updated : obligation)),
+      );
+    },
+    [rentObligations],
+  );
+
+  const addRentPayment = useCallback(
+    async (obligationId: string, input: RentPaymentInput) => {
+      const obligation = rentObligations.find((item) => item.id === obligationId);
+      if (!obligation) throw new Error('This rent period no longer exists.');
+      const rent = rents.find((item) => item.id === obligation.rentId);
+
+      const now = new Date().toISOString();
+      const payment: RentPayment = {
+        id: createId(),
+        obligationId,
+        amountMinor: input.amountMinor,
+        date: input.date,
+        note: input.note.trim(),
+        paymentMethod: input.paymentMethod,
+        createdAt: now,
+      };
+      const entry: LedgerEntry = {
+        id: createId(),
+        type: 'expense',
+        amountMinor: input.amountMinor,
+        category: 'Rent',
+        date: input.date,
+        paymentMethod: input.paymentMethod,
+        note: input.note.trim() || `Rent · ${rent?.name ?? 'payment'}`,
+        source: 'rent',
+        linkedRentPaymentId: payment.id,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      await addRentPaymentDb(payment, entry);
+      const manualOverlap = hasManualRentOverlap(ledgerEntries, payment.date);
+
+      setRentPayments((previous) => [payment, ...previous]);
+      setLedgerEntries((previous) => [entry, ...previous]);
+
+      return { payment, manualOverlap };
+    },
+    [rentObligations, rents, ledgerEntries],
+  );
+
+  const updateRentPayment = useCallback(
+    async (paymentId: string, input: RentPaymentInput) => {
+      const existing = rentPayments.find((payment) => payment.id === paymentId);
+      if (!existing) throw new Error('This payment no longer exists.');
+
+      const now = new Date().toISOString();
+      const updated: RentPayment = {
+        ...existing,
+        amountMinor: input.amountMinor,
+        date: input.date,
+        note: input.note.trim(),
+        paymentMethod: input.paymentMethod,
+      };
+      const linked = ledgerEntries.find(
+        (entry) => entry.linkedRentPaymentId === paymentId,
+      );
+      const obligation = rentObligations.find(
+        (item) => item.id === existing.obligationId,
+      );
+      const rent = rents.find((item) => item.id === obligation?.rentId);
+      const updatedEntry: LedgerEntry | null = linked
+        ? {
+            ...linked,
+            amountMinor: input.amountMinor,
+            date: input.date,
+            paymentMethod: input.paymentMethod,
+            note: input.note.trim() || `Rent · ${rent?.name ?? 'payment'}`,
+            updatedAt: now,
+          }
+        : null;
+
+      await updateRentPaymentDb(updated, updatedEntry);
+      const manualOverlap = hasManualRentOverlap(
+        ledgerEntries.filter((entry) => entry.linkedRentPaymentId !== paymentId),
+        updated.date,
+      );
+
+      setRentPayments((previous) =>
+        previous.map((payment) => (payment.id === paymentId ? updated : payment)),
+      );
+      if (updatedEntry) {
+        setLedgerEntries((previous) =>
+          previous.map((entry) =>
+            entry.linkedRentPaymentId === paymentId ? updatedEntry : entry,
+          ),
+        );
+      }
+
+      return { manualOverlap };
+    },
+    [rentPayments, ledgerEntries, rentObligations, rents],
+  );
+
+  const deleteRentPayment = useCallback(async (paymentId: string) => {
+    await deleteRentPaymentDb(paymentId);
+    setRentPayments((previous) =>
+      previous.filter((payment) => payment.id !== paymentId),
+    );
+    setLedgerEntries((previous) =>
+      previous.filter((entry) => entry.linkedRentPaymentId !== paymentId),
+    );
+  }, []);
+
   const openAddForm = useCallback((defaults?: { person?: string; direction?: Direction }) => {
     setForm({ mode: 'add', defaults });
   }, []);
@@ -560,6 +825,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       createRecurringRule,
       setRecurringRuleActive,
       deleteRecurringRule,
+      addRent,
+      updateRent,
+      setRentActive,
+      deleteRent,
+      updateRentObligation,
+      addRentPayment,
+      updateRentPayment,
+      deleteRentPayment,
       toast,
       showToast,
       dismissToast,
@@ -603,6 +876,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       createRecurringRule,
       setRecurringRuleActive,
       deleteRecurringRule,
+      addRent,
+      updateRent,
+      setRentActive,
+      deleteRent,
+      updateRentObligation,
+      addRentPayment,
+      updateRentPayment,
+      deleteRentPayment,
       toast,
       showToast,
       dismissToast,

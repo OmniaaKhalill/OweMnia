@@ -150,7 +150,32 @@ export interface RentPayment {
   amountMinor: number;
   date: string;
   note: string;
+  /** Optional so payments imported from older data still render as cash. */
+  paymentMethod?: PaymentMethod;
   createdAt: string;
+}
+
+export interface RentInput {
+  name: string;
+  amountMinor: number;
+  frequency: Frequency;
+  dueDay: number | null;
+  startDate: string;
+  endDate: string | null;
+  active: boolean;
+  notes: string;
+}
+
+export interface RentPaymentInput {
+  amountMinor: number;
+  date: string;
+  note: string;
+  paymentMethod: PaymentMethod;
+}
+
+export interface RentObligationInput {
+  charges: RentCharge[];
+  note: string;
 }
 
 export interface CreditCard {
