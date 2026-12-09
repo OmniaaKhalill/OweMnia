@@ -11,6 +11,7 @@ import {
   unpaidStatementsByDueDate,
 } from '../lib/creditCards';
 import { CardSheet, type CardSheetState } from '../components/CardSheet';
+import { CardVault } from '../components/CardVault';
 import { StatementSheet } from '../components/StatementSheet';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
@@ -165,6 +166,8 @@ export function CardDetailView({ cardId }: { cardId: string }) {
           </div>
         </div>
       </section>
+
+      <CardVault card={card} />
 
       {missingMonths.length > 0 && (
         <section
