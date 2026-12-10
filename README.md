@@ -60,7 +60,6 @@ src/
   types.ts           Transaction domain model
 public/
   icons/             PWA icons
-  _redirects         Cloudflare Pages SPA fallback
   favicon.svg
 ```
 
@@ -134,7 +133,9 @@ Import validates the app name, schema version, every field, and duplicate IDs be
 - Output directory: `dist`
 - Framework preset: None / Vite
 
-`public/_redirects` provides the SPA fallback. Hash-based routing means deep links also work without server rewrites.
+Pages automatically serves `index.html` for unmatched paths when the build has no top-level `404.html`, so SPA routing works without a `_redirects` file. Hash-based routing means deep links also work directly.
+
+Do not add a catch-all rewrite such as `/* /index.html 200`: Cloudflare rejects it as an infinite loop because its HTML normalization turns `/index.html` into `/`, which matches the rule again. A catch-all rewrite can also shadow static assets such as the service worker. If this app is ever moved to Workers static assets, use `assets.not_found_handling = "single-page-application"` instead.
 
 ### Any static host
 
