@@ -36,11 +36,15 @@ import type {
 } from '../types';
 import {
   deleteTransactionFromDb,
-  putManyTransactions,
   putTransaction,
-  replaceAllTransactionsInDb,
 } from '../lib/db';
-import { clearAllData, loadAllData } from '../data/snapshot';
+import {
+  clearAllData,
+  loadAllData,
+  mergeAllData,
+  replaceAllData,
+  type AppData,
+} from '../data/snapshot';
 import {
   deleteLedgerEntryDb,
   deleteRecurringRuleDb,
@@ -154,8 +158,8 @@ interface AppContextValue {
   ) => Promise<IouPayment>;
   updateIouPayment: (id: string, input: IouPaymentInput) => Promise<void>;
   deleteIouPayment: (id: string) => Promise<void>;
-  mergeTransactions: (imported: Transaction[]) => Promise<{ added: number; skipped: number }>;
-  replaceTransactions: (imported: Transaction[]) => Promise<void>;
+  mergeBackup: (imported: AppData) => Promise<{ added: number; skipped: number }>;
+  replaceBackup: (imported: AppData) => Promise<void>;
   clearAll: () => Promise<void>;
 
   addLedgerEntry: (input: LedgerEntryInput) => Promise<LedgerEntry>;
@@ -617,26 +621,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
-  const mergeTransactions = useCallback(
-    async (imported: Transaction[]) => {
-      const existingIds = new Set(transactions.map((transaction) => transaction.id));
-      const newOnes = imported.filter((transaction) => !existingIds.has(transaction.id));
-      const skipped = imported.length - newOnes.length;
-
-      if (newOnes.length > 0) {
-        await putManyTransactions(newOnes);
-        setTransactions((previous) => [...previous, ...newOnes].sort(byNewest));
-      }
-
-      return { added: newOnes.length, skipped };
+  const mergeBackup = useCallback(
+    async (imported: AppData) => {
+      const result = await mergeAllData(imported);
+      await reload();
+      return result;
     },
-    [transactions],
+    [reload],
   );
 
-  const replaceTransactions = useCallback(async (imported: Transaction[]) => {
-    await replaceAllTransactionsInDb(imported);
-    setTransactions([...imported].sort(byNewest));
-  }, []);
+  const replaceBackup = useCallback(
+    async (imported: AppData) => {
+      await replaceAllData(imported);
+      await reload();
+    },
+    [reload],
+  );
 
   const clearAll = useCallback(async () => {
     await clearAllData();
@@ -1253,8 +1253,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       addIouPayment,
       updateIouPayment,
       deleteIouPayment,
-      mergeTransactions,
-      replaceTransactions,
+      mergeBackup,
+      replaceBackup,
       clearAll,
       addLedgerEntry,
       updateLedgerEntry,
@@ -1320,8 +1320,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       addIouPayment,
       updateIouPayment,
       deleteIouPayment,
-      mergeTransactions,
-      replaceTransactions,
+      mergeBackup,
+      replaceBackup,
       clearAll,
       addLedgerEntry,
       updateLedgerEntry,

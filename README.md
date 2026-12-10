@@ -1,29 +1,33 @@
 # OweMnia
 
-A private, offline-first money & IOU tracker. Record money you owe friends and colleagues, money they owe you, and always know where each person stands.
+A private, offline-first personal finance app. Track income and expenses, rent, credit-card statements, savings goals, and money you owe or are owed — all in one place.
 
 No accounts. No backend. No analytics. Everything stays on your device.
 
 ## Highlights
 
-- **Dashboard** — outstanding totals in both directions, pending count, net balance, and recent activity.
-- **Transactions** — add, edit, delete, mark paid/unpaid, search by person, filter by direction/status, sort by date.
-- **People** — per-person pending totals, net outstanding balance, and full transaction history. Records are never merged.
-- **Local-first** — all records live in IndexedDB; preferences in localStorage.
+- **Dashboard** — available balance, monthly cash flow, outstanding debts, savings progress, and open IOUs across every module.
+- **Money** — income and expense entries with category, date, payment method, notes, recurring rules, search/filter/sort, and monthly summaries.
+- **Rent** — multiple rents with due dates, charges, partial payments, payment history, pause/resume, and a linked expense in the ledger.
+- **Cards** — monthly closing balances per card, statement issue/due dates, missing-month hints, and a Paid/Not Paid toggle.
+- **Card vault** — card numbers encrypted with a 4-digit PIN, masked by default, copied only after unlocking, and auto-locked after 30 seconds away.
+- **Savings** — multiple goals with target dates, contribution/withdrawal history, and progress. Moves into savings are transfers, not expenses.
+- **IOUs** — people, partial repayments, repayment history, derived Pending/Partial/Paid status, and per-person outstanding summaries.
+- **Local-first** — all records live in IndexedDB; preferences live in localStorage.
 - **Offline PWA** — installable, app shell precached by a service worker, works without a connection after the first load.
-- **Backup** — export/import a JSON file, with merge or replace options and strict validation.
-- **Mobile-first UI** — bottom navigation, floating add button, light/dark/system theme, accessible tap targets.
+- **Backup** — export/import every module as JSON, with merge or replace and strict validation. Card numbers are never exported.
+- **Mobile-first UI** — bottom navigation, light/dark/system theme, responsive layouts, accessible tap targets, and lightweight SVG charts.
 
 ## Stack
 
 - React + TypeScript
 - Vite
 - Tailwind CSS v4
-- IndexedDB (hand-written, no wrapper dependency)
+- Dexie.js over IndexedDB
 - PWA manifest + Workbox service worker via `vite-plugin-pwa`
-- Vitest for pure logic tests
+- Vitest with `fake-indexeddb` for data-layer and pure-logic tests
 
-No paid services or runtime dependencies beyond React.
+No paid services, no chart library, and no runtime network calls for app data.
 
 ## Getting started
 
@@ -38,26 +42,33 @@ npm run dev
 | `npm run build` | Type-check and build to `dist/` |
 | `npm run preview` | Preview the production build (service worker active) |
 | `npm run typecheck` | TypeScript only |
-| `npm test` | Unit tests for money, dates, summaries, filtering, backups |
+| `npm test` | Unit and data-layer tests |
 
 ## Project structure
 
 ```
 src/
-  components/        UI building blocks (modal, rows, nav, form sheet…)
+  components/        UI building blocks (modal, rows, nav, form sheets…)
   hooks/             Theme and install-prompt hooks
+  data/
+    db.ts            Dexie schema and object stores
+    client.ts        Database open/error normalization
+    snapshot.ts      Load/merge/replace/clear all app data
+    *.ts             Repositories for money, rent, cards, savings, IOUs, vault
   lib/
-    db.ts            IndexedDB open/read/write helpers
+    finance.ts       Shared totals, summaries, and chart series
+    people.ts        Per-person summaries and IOU filters
+    creditCards.ts   Statement dates, overdue checks, missing months
+    rent.ts          Rent periods and overlap helpers
+    backup.ts        Strict JSON validation for import/export
     money.ts         Minor-unit parsing/formatting, currency helpers
     dates.ts         Time-zone-safe YYYY-MM-DD calendar dates
-    people.ts        Totals, per-person summaries, filters, sorting
-    backup.ts        Strict JSON validation for import/export
     settings.ts      Theme + currency preferences (localStorage)
     router.ts        Tiny hash router with native back-button support
   state/
     AppProvider.tsx  Single source of truth for data + UI actions
-  views/             Dashboard, Transactions, People, Person, Settings
-  types.ts           Transaction domain model
+  views/             Dashboard, Money, Rent, Cards, Savings, People, Settings
+  types.ts           Domain models for every module
 public/
   icons/             PWA icons
   _redirects         Cloudflare Pages SPA fallback
@@ -66,65 +77,61 @@ public/
 
 ## How data works
 
-### Amounts
+### Amounts and dates
 
-Amounts are stored as **integer minor units** (e.g. piastres/cents), so `12.50` is stored as `1250`. This avoids floating-point errors. Direction is stored separately as `i_owe` or `they_owe`; display signs and totals are derived from that field, never by storing a negative amount.
+Amounts are stored as **integer minor units** (e.g. piastres/cents), so `12.50` is stored as `1250`. This avoids floating-point errors. IOU direction is stored separately as `i_owe` or `they_owe`; display signs and totals are derived from that field, never by storing a negative amount.
 
-### IndexedDB
+Dates are local calendar dates (`YYYY-MM-DD`) and parsed as local dates, avoiding UTC off-by-one-day bugs. `createdAt`/`updatedAt` are ISO timestamps for stable ordering.
 
-`src/lib/db.ts` opens a small database (`owemnia`) with one object store (`transactions`). No third-party database library is used.
+### IndexedDB stores
+
+Dexie manages one database (`owemnia`). The v2 schema keeps the original IOU `transactions` store and adds stores for:
+
+`iouPayments`, `ledgerEntries`, `recurringRules`, `rents`, `rentObligations`, `rentPayments`, `creditCards`, `cardStatements`, `cardSecrets`, `savingsGoals`, and `savingsEntries`.
 
 - Data is read once into the app store on launch.
 - Every add/edit/delete writes to IndexedDB before updating the UI.
 - Imports are fully validated **before** touching the database.
-- Bulk imports use a single read/write transaction.
+- Multi-record writes (rent + ledger, deletes with cascades, imports) use single transactions.
+- Unique indexes prevent duplicates such as one statement per card per month and one obligation per rent period.
 
-Transaction dates are stored as local calendar dates (`YYYY-MM-DD`) and parsed as local dates, avoiding UTC off-by-one-day bugs. `createdAt`/`updatedAt` are ISO timestamps for stable ordering.
+### Totals without double counting
 
-### Offline
+- Rent payments create one linked ledger expense, so rent is counted once through the ledger.
+- IOU repayments and card payoffs are debt settlements, not income or expenses, so they never enter the ledger.
+- Savings contributions and withdrawals are transfers. **Available balance = income − expenses − (contributions − withdrawals)**.
+- Person balances use outstanding amounts after recorded repayments, not raw IOU totals.
+- Card debt is the sum of unpaid statement balances only.
 
-The production build registers a generated service worker that precaches the HTML, CSS, JS, manifest, and icons. After the first successful load the app runs offline. The manifest enables standalone installation on Android and iOS (via Add to Home Screen).
+### Card vault
 
-There are no runtime network calls for app data. Fonts are system fonts, and all assets are local.
-
-### Preferences
-
-Theme and currency are stored in `localStorage` (`owemnia.theme`, `owemnia.currency`) — deliberately separate from financial records. Both are device-local and never transmitted.
+Card numbers are encrypted in the browser with AES-GCM-256 and a key derived from the 4-digit PIN using PBKDF2-SHA256 (600,000 iterations, unique 16-byte salt and 12-byte IV per secret). The PIN, derived key, and plaintext number are never stored, logged, included in dashboards, or written to backups. The number is decrypted only while the card screen is open, masked in the UI, and cleared on navigation or after 30 seconds away. No CVV or banking credentials are stored.
 
 ### Backups
 
-Export creates:
+Export creates a version 2 JSON file containing:
 
-```json
-{
-  "app": "OweMnia",
-  "version": 1,
-  "exportedAt": "2026-12-08T12:00:00.000Z",
-  "currency": "EGP",
-  "transactions": [
-    {
-      "id": "…",
-      "person": "Sara",
-      "direction": "i_owe",
-      "amountMinor": 1250,
-      "date": "2026-12-01",
-      "note": "Coffee",
-      "status": "pending",
-      "createdAt": "…",
-      "updatedAt": "…",
-      "paidAt": null
-    }
-  ]
-}
-```
+`transactions`, `iouPayments`, `ledgerEntries`, `recurringRules`, `rents`, `rentObligations`, `rentPayments`, `creditCards`, `cardStatements`, `savingsGoals`, and `savingsEntries`.
 
-Import validates the app name, schema version, every field, and duplicate IDs before importing. **Merge** keeps existing records and skips matching IDs. **Replace all** is guarded by an additional confirmation.
+The file also includes `app`, `version`, `exportedAt`, and `currency`. Card numbers (`cardSecrets`) are deliberately excluded.
 
-### What "pending" and "paid" mean
+Import validates the app name, schema version, every field, and duplicate IDs before importing. Version 1 transaction-only backups remain readable. **Merge** keeps existing records and skips duplicates by ID or natural key (card month, rent period). **Replace all** clears current data and the card vault first, after an extra confirmation.
 
-- Only `pending` records contribute to outstanding totals, per-person balances, and the net balance.
-- `paid` records remain in history indefinitely and can be edited, marked unpaid, or deleted.
+### Pending and paid
+
+- Only `pending` IOU records contribute to outstanding totals and net balance.
+- Partially repaid IOUs stay `pending`; full coverage sets them to `paid`.
+- `paid` records remain in history and can be marked unpaid, edited, or deleted.
+- Card statements stay outstanding until toggled to Paid.
 - Nothing is auto-deleted or archived.
+
+## Privacy notes
+
+- Clearing browser/site data deletes the IndexedDB records. Export a backup regularly.
+- Browser storage is per-origin and per-browser; data does not sync itself between devices.
+- Import only backup files you trust; imported JSON is parsed as data and never executed.
+- Reminders are in-app only; the app does not schedule background notifications while closed.
+- The app requests persistent storage when supported to reduce automatic eviction risk.
 
 ## Deployment
 
@@ -140,14 +147,7 @@ Import validates the app name, schema version, every field, and duplicate IDs be
 
 Upload the contents of `dist/` to any static host served over HTTPS. HTTPS (or localhost) is required for service workers and installation.
 
-## Install & use on a phone
+## Install and use on a phone
 
 - **Android/Chrome:** open the site → menu → Install app (or use Settings → Install in the app).
 - **iOS/Safari:** Share → Add to Home Screen.
-
-## Privacy notes
-
-- Clearing browser/site data deletes the IndexedDB records. Export a backup regularly.
-- Browser storage is per-origin and per-browser; data does not sync itself between devices.
-- Import only backup files you trust; imported JSON is parsed as data and never executed.
-- The app requests persistent storage when supported to reduce automatic eviction risk.

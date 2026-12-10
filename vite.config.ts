@@ -10,10 +10,10 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
-        name: 'OweMnia — Money & IOU Tracker',
+        name: 'OweMnia — Personal Finance',
         short_name: 'OweMnia',
         description:
-          'Track money you owe and money owed to you. Private, offline, and stored only on your device.',
+          'Track money, rent, cards, savings and IOUs. Private, offline, and stored only on your device.',
         theme_color: '#0b0f13',
         background_color: '#f5f5f3',
         display: 'standalone',

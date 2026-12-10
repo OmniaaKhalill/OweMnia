@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { useApp } from '../state/AppProvider';
 import type { ThemePreference } from '../lib/settings';
 import {
+  backupCounts,
   backupFileName,
   createBackup,
   parseBackupJSON,
@@ -27,16 +28,41 @@ const THEME_OPTIONS: { value: ThemePreference; label: string; icon: 'monitor' | 
 export function SettingsView() {
   const {
     transactions,
+    iouPayments,
+    ledgerEntries,
+    recurringRules,
+    rents,
+    rentObligations,
+    rentPayments,
+    creditCards,
+    cardStatements,
+    savingsGoals,
+    savingsEntries,
     currency,
     setCurrency,
     theme,
     setTheme,
-    mergeTransactions,
-    replaceTransactions,
+    mergeBackup,
+    replaceBackup,
     clearAll,
     confirm,
     showToast,
   } = useApp();
+
+  const data = {
+    transactions,
+    iouPayments,
+    ledgerEntries,
+    recurringRules,
+    rents,
+    rentObligations,
+    rentPayments,
+    creditCards,
+    cardStatements,
+    savingsGoals,
+    savingsEntries,
+  };
+  const totalRecords = backupCounts(data);
 
   const { canInstall, promptInstall } = useInstallPrompt();
   const standalone = isStandalone();
@@ -62,7 +88,7 @@ export function SettingsView() {
 
   function handleExport() {
     try {
-      const backup = createBackup(transactions, currency);
+      const backup = createBackup(data, currency);
       const blob = new Blob([JSON.stringify(backup, null, 2)], {
         type: 'application/json',
       });
@@ -97,12 +123,12 @@ export function SettingsView() {
     if (!pendingBackup) return;
     setImporting(true);
     try {
-      const { added, skipped } = await mergeTransactions(pendingBackup.transactions);
+      const { added, skipped } = await mergeBackup(pendingBackup);
       setPendingBackup(null);
       showToast(
         added === 0
-          ? 'No new transactions to add'
-          : `Imported ${added}${skipped > 0 ? `, skipped ${skipped} duplicate${skipped === 1 ? '' : 's'}` : ''}`,
+          ? 'No new records to add'
+          : `Imported ${added} record${added === 1 ? '' : 's'}${skipped > 0 ? `, skipped ${skipped} duplicate${skipped === 1 ? '' : 's'}` : ''}`,
       );
     } catch {
       showToast("Couldn't import that backup.", 'error');
@@ -113,10 +139,11 @@ export function SettingsView() {
 
   async function handleReplace() {
     if (!pendingBackup) return;
+    const incomingCount = backupCounts(pendingBackup);
 
     const confirmed = await confirm({
       title: 'Replace all data?',
-      description: `This deletes your current ${transactions.length} transaction${transactions.length === 1 ? '' : 's'} and replaces them with ${pendingBackup.transactions.length} from the backup. This cannot be undone.`,
+      description: `This deletes your current ${totalRecords} record${totalRecords === 1 ? '' : 's'} and replaces them with ${incomingCount} from the backup. Card numbers saved in the vault are not in backups, so they will be removed too. This cannot be undone.`,
       confirmLabel: 'Replace all',
       tone: 'danger',
     });
@@ -124,9 +151,16 @@ export function SettingsView() {
 
     setImporting(true);
     try {
-      await replaceTransactions(pendingBackup.transactions);
+      await replaceBackup(pendingBackup);
+      const importedCurrency = pendingBackup.currency
+        ? normalizeCurrencyCode(pendingBackup.currency)
+        : null;
+      if (importedCurrency) {
+        setCurrency(importedCurrency);
+        setCurrencyInput(importedCurrency);
+      }
       setPendingBackup(null);
-      showToast(`Replaced data with ${pendingBackup.transactions.length} transactions`);
+      showToast(`Replaced data with ${incomingCount} record${incomingCount === 1 ? '' : 's'}`);
     } catch {
       showToast("Couldn't import that backup.", 'error');
     } finally {
@@ -137,7 +171,7 @@ export function SettingsView() {
   async function handleClearAll() {
     const confirmed = await confirm({
       title: 'Erase all data?',
-      description: `This permanently deletes all ${transactions.length} transactions from this device. Export a JSON backup first if you may need them.`,
+      description: `This permanently deletes all ${totalRecords} record${totalRecords === 1 ? '' : 's'} from this device, including card numbers in the vault. Export a JSON backup first if you may need them.`,
       confirmLabel: 'Erase everything',
       tone: 'danger',
     });
@@ -274,7 +308,7 @@ export function SettingsView() {
             <div>
               <h2 className="text-sm font-semibold">Your data</h2>
               <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                {transactions.length} transaction{transactions.length === 1 ? '' : 's'} stored in
+                {totalRecords} record{totalRecords === 1 ? '' : 's'} stored in
                 this browser.
               </p>
             </div>
@@ -373,7 +407,8 @@ export function SettingsView() {
               <h2 className="text-sm font-semibold">Private by design</h2>
               <ul className="mt-1.5 space-y-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
                 <li>No account, no server, no tracking.</li>
-                <li>Transactions live in IndexedDB on this device only.</li>
+                <li>Money, rent, card, savings and IOU records stay in IndexedDB on this device only.</li>
+                <li>Card numbers are encrypted and never included in backups.</li>
                 <li>The entire app is cached for offline use after the first load.</li>
               </ul>
             </div>
@@ -383,12 +418,12 @@ export function SettingsView() {
         <section className="rounded-2xl border border-rose-200/70 bg-white p-4 dark:border-rose-400/20 dark:bg-[#10151a]">
           <h2 className="text-sm font-semibold text-rose-700 dark:text-rose-400">Danger zone</h2>
           <p className="mt-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
-            Erase every transaction from this browser. This cannot be undone.
+            Erase every record from this browser, including the card vault. This cannot be undone.
           </p>
           <button
             type="button"
             onClick={() => void handleClearAll()}
-            disabled={transactions.length === 0}
+            disabled={totalRecords === 0}
             className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-40 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/20"
           >
             <Icon name="trash" className="size-3.5" />
@@ -398,7 +433,7 @@ export function SettingsView() {
       </div>
 
       <p className="mt-6 text-center text-[11px] text-zinc-500 dark:text-zinc-400">
-        OweMnia v1.0.0 · Offline-first
+        OweMnia v2.0.0 · Offline-first
       </p>
 
       {pendingBackup && (
@@ -438,13 +473,24 @@ export function SettingsView() {
           <div className="space-y-3 pt-1">
             <div className="rounded-xl border border-black/[0.06] bg-zinc-50 p-3 dark:border-white/10 dark:bg-white/[0.03]">
               <div className="flex items-baseline justify-between gap-3">
-                <span className="text-xs text-zinc-500 dark:text-zinc-400">Transactions</span>
+                <span className="text-xs text-zinc-500 dark:text-zinc-400">Records</span>
                 <span className="tnum text-sm font-semibold">
-                  {pendingBackup.transactions.length}
+                  {backupCounts(pendingBackup)}
                 </span>
               </div>
+              <p className="mt-1 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                {pendingBackup.transactions.length} IOU
+                {pendingBackup.transactions.length === 1 ? '' : 's'} ·{' '}
+                {pendingBackup.ledgerEntries.length} money ·{' '}
+                {pendingBackup.rents.length} rent
+                {pendingBackup.rents.length === 1 ? '' : 's'} ·{' '}
+                {pendingBackup.creditCards.length} card
+                {pendingBackup.creditCards.length === 1 ? '' : 's'} ·{' '}
+                {pendingBackup.savingsGoals.length} savings goal
+                {pendingBackup.savingsGoals.length === 1 ? '' : 's'}
+              </p>
               <div className="mt-1.5 flex items-baseline justify-between gap-3">
-                <span className="text-xs text-zinc-500 dark:text-zinc-400">Date range</span>
+                <span className="text-xs text-zinc-500 dark:text-zinc-400">IOU date range</span>
                 <span className="text-right text-xs font-medium">{backupRange}</span>
               </div>
               {pendingBackup.currency && (
@@ -459,11 +505,13 @@ export function SettingsView() {
 
             <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
               <strong className="font-semibold text-zinc-700 dark:text-zinc-200">Merge</strong>{' '}
-              keeps your current transactions and skips records with matching IDs.{' '}
+              keeps your current records and skips duplicates by ID, card month or rent
+              period.{' '}
               <strong className="font-semibold text-rose-600 dark:text-rose-400">
                 Replace all
               </strong>{' '}
-              deletes current data first.
+              deletes current data and the card vault first. Card numbers are never in
+              backups.
             </p>
           </div>
         </Modal>

@@ -302,6 +302,7 @@ export interface FinanceSummary {
   totalSavingsMinor: number;
   iouYouOweMinor: number;
   iouOwedToYouMinor: number;
+  iouOpenCount: number;
   cardDebtMinor: number;
   /** IOU you owe plus unpaid credit card balances. */
   outstandingDebtsMinor: number;
@@ -325,6 +326,7 @@ export function computeFinanceSummary(snapshot: FinanceSnapshot): FinanceSummary
     totalSavingsMinor: savingsNet,
     iouYouOweMinor: iou.youOweMinor,
     iouOwedToYouMinor: iou.owedToYouMinor,
+    iouOpenCount: iou.openCount,
     cardDebtMinor,
     outstandingDebtsMinor: iou.youOweMinor + cardDebtMinor,
   };

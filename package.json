@@ -1,9 +1,9 @@
 {
   "name": "owemnia",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
-  "description": "A private, offline-first money and IOU tracker.",
+  "description": "A private, offline-first personal finance app for money, rent, cards, savings and IOUs.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

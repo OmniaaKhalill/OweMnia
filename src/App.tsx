@@ -23,7 +23,7 @@ import { SavingsDetailView } from './views/SavingsDetailView';
 import { MoreView } from './views/MoreView';
 
 const TITLES: Record<Route['name'], string> = {
-  dashboard: 'OweMnia — Money & IOU Tracker',
+  dashboard: 'OweMnia — Personal Finance',
   transactions: 'Transactions · OweMnia',
   people: 'People · OweMnia',
   person: 'Person · OweMnia',
